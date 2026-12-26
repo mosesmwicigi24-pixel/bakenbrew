@@ -13,7 +13,7 @@ The first PostgreSQL and Redis release is deployed in the independent Cloud pilo
 
 ## 2. Café operations
 
-The pilot covers catalog and price history, recipe stock, waste, receipts, named staff access, and cash reconciliation.
+The pilot covers catalog and price history, recipe stock, waste, receipts, named staff access, cash reconciliation, and daily sales by order channel.
 
 - Manage sale prices, menu details, availability, modifiers, and stock. Preserve the original item and price on historical receipts.
 - Track ingredients, recipe quantities, stock receipts, counts, and waste. Reserve stock across counter and web orders and reverse unprepared cancellations safely.

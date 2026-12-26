@@ -107,6 +107,12 @@ test('named staff access restricts data and actions and revoked sessions lose ac
   })).cookie;
   assert.ok(cashier && barista);
   assert.equal((await api('/api/staff/users', { cookie: cashier })).status, 403);
+  const reportPath = '/api/staff/reports/sales?from=2026-01-01&to=2026-01-01';
+  assert.equal((await api(reportPath, { cookie: cashier })).status, 403);
+  const report = await api(reportPath, { cookie: manager });
+  assert.equal(report.status, 200);
+  assert.equal(report.data.report.days.length, 1);
+  assert.equal(report.data.report.timezone, 'Africa/Nairobi');
   assert.equal((await api('/api/staff/settings', { cookie: barista })).status, 403);
   assert.equal((await api('/api/staff/shift', { method: 'POST', cookie: barista, data: { action: 'open', amount: 0 } })).status, 403);
 

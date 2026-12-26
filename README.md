@@ -37,6 +37,8 @@ The launcher starts and removes dedicated test-only PostgreSQL and Redis contain
 
 Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, and the production deployment also need configuration.
 
+Managers can open **Daily sales** to reconcile a date range in Nairobi time. The report recognises cash sales on completion, records a later sales refund on its own date, and shows cash movements and sandbox receipts separately.
+
 ## Staff access
 
 Use the bootstrap password with the username field empty to open **Team access** and create the initial named manager. After verifying that manager's sign-in, you can remove the bootstrap password from the deployment environment and restart the app.

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#24342c">
+  <title>Daily Sales | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="stylesheet" href="/reports.css">
+  <script defer src="/reports.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <a class="brand" href="/hub">Bake and Brew <small>STAFF HUB</small></a>
+      <a class="back-link" href="/hub">Back to hub</a>
+    </div>
+  </header>
+  <main class="frame reports-frame" id="main" tabindex="-1">
+    <div class="page-heading">
+      <h1>Daily sales</h1>
+      <p class="muted">Review recognised sales, cash movements, and Paystack test receipts in Nairobi time (EAT).</p>
+    </div>
+    <form id="report-form" class="card report-filter" aria-describedby="range-help">
+      <label class="field">From <input type="date" id="date-from" name="from" required></label>
+      <label class="field">Through <input type="date" id="date-to" name="to" required></label>
+      <button class="button primary" type="submit" id="load-report">Show report</button>
+      <p class="muted" id="range-help">Both dates are included. Choose up to 93 days.</p>
+    </form>
+    <p class="notice report-notice" id="report-loading" role="status">Loading the sales report…</p>
+    <section class="notice report-notice" id="report-access" aria-labelledby="access-title" hidden>
+      <h2 id="access-title" tabindex="-1"></h2>
+      <p class="muted" id="access-description"></p>
+      <a class="button primary" href="/hub">Go to staff hub</a>
+    </section>
+    <section class="notice report-notice" id="report-error" aria-label="Report error" hidden>
+      <p role="alert" id="report-error-text"></p>
+    </section>
+
+    <div class="report-data" id="report-data" hidden>
+      <header class="report-heading">
+        <div>
+          <h2 id="report-period"></h2>
+          <p class="muted">Sales use completion dates. Receipts and refunds use transaction dates. Paystack test receipts are reported separately.</p>
+        </div>
+        <button class="button secondary" type="button" id="download-report">Download daily CSV</button>
+      </header>
+      <div class="report-metrics">
+        <section class="card report-metric" aria-labelledby="recognised-title">
+          <h3 id="recognised-title">Recognised sales</h3>
+          <div class="headline-metric"><span>Net sales</span><strong data-metric="recognizedNet"></strong></div>
+          <dl>
+            <div><dt>Gross sales</dt><dd data-metric="recognizedGross"></dd></div>
+            <div><dt>Recognised refunds</dt><dd data-metric="recognizedRefunds"></dd></div>
+            <div><dt>Completed sales</dt><dd data-metric="completedOrders"></dd></div>
+          </dl>
+        </section>
+        <section class="card report-metric" aria-labelledby="cash-title">
+          <h3 id="cash-title">Cash movements</h3>
+          <div class="headline-metric"><span>Net cash</span><strong data-metric="cashNet"></strong></div>
+          <dl>
+            <div><dt>Cash collected</dt><dd data-metric="cashReceipts"></dd></div>
+            <div><dt>Cash refunded</dt><dd data-metric="cashRefunds"></dd></div>
+          </dl>
+        </section>
+        <section class="card report-metric sandbox-metric" aria-labelledby="sandbox-title">
+          <h3 id="sandbox-title">Paystack sandbox</h3>
+          <div class="headline-metric"><span>Test receipts</span><strong data-metric="sandboxReceipts"></strong></div>
+          <dl>
+            <div><dt>Verified test payments</dt><dd data-metric="sandboxReceiptCount"></dd></div>
+          </dl>
+        </section>
+      </div>
+      <section class="card report-ledger" aria-labelledby="days-title">
+        <h3 id="days-title">Daily breakdown</h3>
+        <div class="report-scroll" tabindex="0" role="region" aria-label="Scrollable daily breakdown table">
+          <table class="report-table" aria-labelledby="days-title">
+            <thead><tr id="day-head"><th scope="col">Date</th></tr></thead>
+            <tbody id="day-body"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card report-ledger" aria-labelledby="channels-title">
+        <h3 id="channels-title">Sales by channel</h3>
+        <div class="report-scroll" tabindex="0" role="region" aria-label="Scrollable sales by channel table">
+          <table class="report-table" aria-labelledby="channels-title">
+            <thead><tr id="channel-head"><th scope="col">Channel</th></tr></thead>
+            <tbody id="channel-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
