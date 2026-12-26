@@ -60,6 +60,14 @@ Set account credentials in the deployment environment using the variable names i
 
 The check reads account identity. Publishing, messaging, and analytics each require their own supported API access and permissions. Keep provider credentials outside Git. Verification expires after one day or when the configured credentials change.
 
+Staff can set a planned time on a draft using Nairobi time. Changing the plan returns an approved draft to review. The calendar provides internal planning and approval. Publishing remains a separate provider operation.
+
+## Optional Paystack sandbox
+
+Pay-at-pickup is the default. To enable hosted **test-only** checkout, configure `CAFE_PAYSTACK_TEST_SECRET_KEY` with a Paystack test key and `CAFE_PAYSTACK_CALLBACK_URL` with the café’s reachable HTTPS `/payment/return` URL. Leave both blank to keep hosted checkout disabled. Configure Paystack sandbox notifications at `/api/payments/paystack/webhook` and set `CAFE_PAYSTACK_WEBHOOK_SIGNING_SECRET` if the account uses a dedicated webhook signing secret.
+
+The hosted page handles card or mobile-money test details. Cafe Management confirms the exact KES amount and order reference on its server, records at most one test receipt, and keeps test receipts outside cash, recognised sales, and till totals. An unresolved checkout holds alternative payment and cancellation until it is verified. The pilot accepts test keys, and real payment activation requires a separate provider and reconciliation check. [Paystack payment verification](https://paystack.com/docs/payments/verify-payments/)
+
 ## Back up and restore
 
 Use `pg_dump` to make a consistent backup of café records while the app is running. Keep the archive in the café's approved backup location. Redis session and rate-limit entries can be recreated from normal use, and staff sign in again on a restored instance.

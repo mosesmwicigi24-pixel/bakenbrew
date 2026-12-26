@@ -11,6 +11,10 @@ const { openSocialConnections } = require('./social-connections.js');
 const { openCafeSettings } = require('./cafe-settings.js');
 const { openStaffAccounts } = require('./staff-accounts.js');
 const { actor, authorize, staffOrder, staffDashboard } = require('./staff-access.js');
+const { openPaystack } = require('./paystack.js');
+const { openHostedPayments } = require('./payment-ledger.js');
+const { openHostedCheckout } = require('./hosted-checkout.js');
+const { openDraftCalendar } = require('./draft-calendar.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -43,10 +47,13 @@ const assets = {
   '/hub/staff': ['staff.html', 'text/html; charset=utf-8'],
   '/staff.css': ['staff.css', 'text/css; charset=utf-8'],
   '/staff.js': ['staff.js', 'text/javascript; charset=utf-8'],
+  '/payment/return': ['payment-return.html', 'text/html; charset=utf-8'],
+  '/payment-return.js': ['payment-return.js', 'text/javascript; charset=utf-8'],
   '/site.css': ['site.css', 'text/css; charset=utf-8'],
   '/site.js': ['site.js', 'text/javascript; charset=utf-8'],
   '/hub.css': ['hub.css', 'text/css; charset=utf-8'],
   '/hub.js': ['hub.js', 'text/javascript; charset=utf-8'],
+  '/planner.js': ['planner.js', 'text/javascript; charset=utf-8'],
   '/favicon.png': ['favicon.png', 'image/png'],
   '/fonts/dm-sans-latin.woff2': ['fonts/dm-sans-latin.woff2', 'font/woff2'],
   '/fonts/instrument-serif-latin.woff2': ['fonts/instrument-serif-latin.woff2', 'font/woff2'],
@@ -92,9 +99,7 @@ function staticAsset(request, response, [path, type]) {
   createReadStream(file).on('error', () => response.destroy()).pipe(response);
 }
 
-async function body(request) {
-  requireInput(/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''), 'Send a JSON request.', 415);
-  const maxSize = 24 * 1024;
+async function readBytes(request, maxSize) {
   requireInput(Number(request.headers['content-length'] ?? 0) <= maxSize, 'Request is too large.', 413);
   let length = 0;
   const chunks = [];
@@ -103,9 +108,15 @@ async function body(request) {
     if (length <= maxSize) chunks.push(chunk);
   }
   requireInput(length <= maxSize, 'Request is too large.', 413);
+  return Buffer.concat(chunks);
+}
+
+async function body(request) {
+  requireInput(/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''), 'Send a JSON request.', 415);
+  const bytes = await readBytes(request, 24 * 1024);
   let data;
   try {
-    data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    data = JSON.parse(bytes.toString('utf8'));
   } catch {
     throw new UserError(400, 'The request contains invalid JSON.');
   }
@@ -189,7 +200,7 @@ async function loggedInAccount(cache, accounts, token) {
   return account?.enabled && account.credentialRevision === session.revision ? account : null;
 }
 
-async function route(request, response, cafe, cache, settings, social, accounts) {
+async function route(request, response, { cafe, cache, settings, social, accounts, checkout, calendar }) {
   const { pathname } = new URL(request.url, 'http://localhost');
   const method = request.method;
   if (method === 'GET' || method === 'HEAD') {
@@ -202,10 +213,20 @@ async function route(request, response, cafe, cache, settings, social, accounts)
     if (Object.hasOwn(assets, pathname)) return staticAsset(request, response, assets[pathname]);
   }
 
+  if (method === 'POST' && pathname === '/api/payments/paystack/webhook') {
+    requireInput(checkout, 'Sandbox checkout is unavailable.', 404);
+    const bytes = await readBytes(request, 128 * 1024);
+    await checkout.webhook(bytes, request.headers[checkout.webhookHeader]);
+    return json(response, 200, { ok: true });
+  }
+
   if (method !== 'GET' && method !== 'HEAD' && pathname.startsWith('/api/')) sameOrigin(request);
   if (method === 'GET' && pathname === '/api/menu') {
     const [items, location] = await Promise.all([cafe.menu(), settings.get()]);
-    return json(response, 200, { items, location: { ...cafe.location, ...location }, currency: 'KES', demo: true });
+    return json(response, 200, {
+      items, location: { ...cafe.location, ...location }, currency: 'KES', demo: true,
+      onlinePayment: checkout ? 'paystack_sandbox' : null,
+    });
   }
 
   if (method === 'POST' && pathname === '/api/orders') {
@@ -218,6 +239,20 @@ async function route(request, response, cafe, cache, settings, social, accounts)
   if (method === 'GET' && publicOrder) {
     await rateLimit(cache, request, 'order-lookup', 90);
     return json(response, 200, { order: await cafe.orderByCode(publicOrder[1]) });
+  }
+  if (method === 'POST') {
+    const startPayment = pathname.match(/^\/api\/orders\/(BB-[0-9A-F]{12})\/paystack$/);
+    if (startPayment) {
+      requireInput(checkout, 'Sandbox checkout is unavailable.', 404);
+      await rateLimit(cache, request, 'sandbox-checkout', 15);
+      return json(response, 200, { checkout: await checkout.begin(startPayment[1], (await body(request)).email) });
+    }
+    const checkPayment = pathname.match(/^\/api\/payments\/paystack\/([A-Za-z0-9.=-]{6,100})\/verify$/);
+    if (checkPayment) {
+      requireInput(checkout, 'Sandbox checkout is unavailable.', 404);
+      await rateLimit(cache, request, 'sandbox-verification', 25);
+      return json(response, 200, { checkout: await checkout.verify(checkPayment[1]) });
+    }
   }
 
   if (method === 'POST' && pathname === '/api/hazel') {
@@ -236,13 +271,15 @@ async function route(request, response, cafe, cache, settings, social, accounts)
     const token = sessionToken(request);
     const account = await loggedInAccount(cache, accounts, token);
     requireInput(account, 'Sign in to Bake and Brew Hub.', 401);
-    return actor.run(account.username, () => routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token }));
+    return actor.run(account.username, () => routeStaff(request, response, pathname, {
+      cafe, cache, settings, social, accounts, account, token, calendar,
+    }));
   }
 
   throw new UserError(404, 'Page not found.');
 }
 
-async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token }) {
+async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token, calendar }) {
   const method = request.method;
   if (method === 'POST' && pathname === '/api/staff/logout') {
     await cache.del(sessionKey(token));
@@ -307,6 +344,11 @@ async function routeStaff(request, response, pathname, { cafe, cache, settings, 
     }
   }
   if (method === 'PUT') {
+    const planned = pathname.match(/^\/api\/staff\/drafts\/(\d+)\/schedule$/);
+    if (planned) {
+      authorize(account, 'social:manage');
+      return json(response, 200, { draft: await calendar.setSchedule(planned[1], await body(request), account.username) });
+    }
     const recipe = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/recipe$/);
     if (recipe) {
       authorize(account, 'catalog:manage');
@@ -354,11 +396,23 @@ async function start() {
   let cafe;
   let settings;
   let accounts;
+  let checkout;
+  let calendar;
   try {
     await cache.connect();
     settings = await openCafeSettings(pool);
     cafe = await openDomain(pool, { currentActor: () => actor.getStore() ?? 'system' });
     accounts = await openStaffAccounts(pool);
+    calendar = await openDraftCalendar(pool);
+    const secretKey = process.env.CAFE_PAYSTACK_TEST_SECRET_KEY;
+    const callbackUrl = process.env.CAFE_PAYSTACK_CALLBACK_URL;
+    if (secretKey || callbackUrl) {
+      if (!secretKey || !callbackUrl) throw new Error('Set both Paystack sandbox configuration values.');
+      const adapter = openPaystack({
+        secretKey, callbackUrl, webhookSigningSecret: process.env.CAFE_PAYSTACK_WEBHOOK_SIGNING_SECRET || undefined,
+      });
+      checkout = openHostedCheckout(adapter, await openHostedPayments(pool));
+    }
   } catch (error) {
     if (cache.isOpen) cache.destroy();
     await pool.end();
@@ -366,10 +420,11 @@ async function start() {
   }
 
   const social = openSocialConnections(cache, redisPrefix);
+  const services = { cafe, cache, settings, social, accounts, checkout, calendar };
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     standardHeaders(response);
     try {
-      await route(request, response, cafe, cache, settings, social, accounts);
+      await route(request, response, services);
     } catch (error) {
       if (response.headersSent) return response.destroy();
       if (error instanceof UserError) return json(response, error.status, { error: error.message });

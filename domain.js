@@ -1,6 +1,7 @@
 'use strict';
 
 const { createHash, randomBytes } = require('node:crypto');
+const { hostedPaymentSchema } = require('./hosted-payment-schema.js');
 
 class UserError extends Error {
   constructor(status, message) {
@@ -149,6 +150,7 @@ const schema = `
     channel TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   );
+  ALTER TABLE drafts ADD COLUMN IF NOT EXISTS scheduled_for TIMESTAMPTZ;
 `;
 
 const menuWithAvailability = `SELECT menu.*,
@@ -167,6 +169,8 @@ const orderColumns = `orders.*,
     WHEN EXISTS (SELECT 1 FROM payments WHERE order_id = orders.id AND kind = 'receipt') THEN 'paid'
     ELSE 'unpaid'
   END AS payment_status,
+  (SELECT tender FROM payments WHERE order_id = orders.id AND kind = 'receipt') AS payment_tender,
+  (SELECT status FROM paystack_checkouts WHERE order_id = orders.id) AS hosted_status,
   COALESCE((
     SELECT jsonb_agg(jsonb_build_object(
       'id', menu_id, 'name', name, 'quantity', quantity, 'unitPrice', unit_price,
@@ -175,7 +179,7 @@ const orderColumns = `orders.*,
   ), '[]'::jsonb) AS items`;
 
 const handoffColumns = 'code, message, status, created_at AS "createdAt"';
-const draftColumns = 'id, channel, body, status, created_at AS "createdAt"';
+const draftColumns = 'id, channel, body, status, created_at AS "createdAt", scheduled_for AS "scheduledFor"';
 
 async function one(connection, sql, parameters) {
   return (await connection.query(sql, parameters)).rows[0];
@@ -223,7 +227,7 @@ function orderDetails(row, staff) {
   requireInput(row, 'Order not found.', 404);
   return {
     id: row.id, code: row.code, status: row.status, service: row.service, total: row.total,
-    items: row.items, paymentStatus: row.payment_status,
+    items: row.items, paymentStatus: row.payment_status, paymentTender: row.payment_tender, hostedStatus: row.hosted_status,
     ...(staff ? { name: row.name, channel: row.channel, createdAt: row.created_at } : {}),
   };
 }
@@ -280,6 +284,7 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
   await transaction(async connection => {
     await connection.query('SELECT pg_advisory_xact_lock(455403, 0)');
     await connection.query(schema);
+    await connection.query(hostedPaymentSchema);
     for (const [id, name, description, category, price, allergens, stock, modifiers] of sampleMenu) {
       const inserted = await one(connection, `INSERT INTO menu
         (id, name, description, category, price, image, allergens, modifiers, stock, enabled)
@@ -425,6 +430,7 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
       const locked = await one(connection, 'SELECT id FROM orders WHERE code = $1 FOR UPDATE', [code]);
       requireInput(locked, 'Order not found.', 404);
       const order = await orderByCode(code, true, connection);
+      const lockedForHostedPayment = ['initializing', 'pending', 'needs_review'].includes(order.hostedStatus);
       let status = order.status;
       if (action === 'prepare') {
         requireInput(status === 'submitted', 'Only submitted orders can enter preparation.', 409);
@@ -440,9 +446,11 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
         if (refund) {
           if (order.paymentStatus === 'refunded') return order;
           requireInput(order.paymentStatus === 'paid', 'Only paid orders can be refunded.', 409);
+          requireInput(order.paymentTender === 'cash', 'Sandbox payments are excluded from the cash till and cannot be refunded there.', 409);
         } else {
           if (order.paymentStatus === 'paid') return order;
           requireInput(status !== 'cancelled' && order.paymentStatus === 'unpaid', 'This order cannot take a payment.', 409);
+          requireInput(!lockedForHostedPayment, 'Verify the pending sandbox checkout before collecting cash.', 409);
         }
         await lockTill(connection);
         const shift = await requireOpenShift(connection);
@@ -455,6 +463,7 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
       } else if (action === 'cancel') {
         if (status === 'cancelled' && order.paymentStatus === 'unpaid') return order;
         requireInput(order.paymentStatus === 'unpaid' && status !== 'completed', 'Refund a paid order when reversing it.', 409);
+        requireInput(!lockedForHostedPayment, 'Verify the pending sandbox checkout before cancelling this order.', 409);
         await releaseStock(connection, order);
         status = 'cancelled';
       } else {
@@ -600,17 +609,20 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
     const row = await one(connection, `WITH sales AS (
         SELECT channel, COUNT(*) AS orders, SUM(total) AS sales
         FROM orders
-        WHERE status = 'completed' AND NOT EXISTS (
+        WHERE status = 'completed' AND EXISTS (
+          SELECT 1 FROM payments WHERE order_id = orders.id AND kind = 'receipt' AND tender = 'cash'
+        ) AND NOT EXISTS (
           SELECT 1 FROM payments WHERE order_id = orders.id AND kind = 'refund'
         ) GROUP BY channel
       ), cash AS (
-        SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'receipt'), 0) AS received,
-               COALESCE(SUM(amount) FILTER (WHERE kind = 'refund'), 0) AS refunds
+        SELECT COALESCE(SUM(amount) FILTER (WHERE kind = 'receipt' AND tender = 'cash'), 0) AS received,
+               COALESCE(SUM(amount) FILTER (WHERE kind = 'refund' AND tender = 'cash'), 0) AS refunds,
+               COALESCE(SUM(amount) FILTER (WHERE tender = 'paystack_sandbox'), 0) AS sandbox_received
         FROM payments
       ), shift AS (
         SELECT id, opening, actual, closed_at FROM shifts ORDER BY id DESC LIMIT 1
       )
-      SELECT received, refunds, shift.id AS shift_id, shift.actual, shift.closed_at,
+      SELECT received, refunds, sandbox_received, shift.id AS shift_id, shift.actual, shift.closed_at,
              shift.opening + (SELECT COALESCE(SUM(CASE kind WHEN 'receipt' THEN amount ELSE -amount END), 0)
                FROM payments WHERE shift_id = shift.id) AS expected_cash,
              (SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -627,6 +639,7 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
     const expectedCash = row.expected_cash === null ? null : databaseNumber(row.expected_cash);
     return {
       ...totals, received: databaseNumber(row.received), refunds: databaseNumber(row.refunds), byChannel,
+      sandboxReceived: databaseNumber(row.sandbox_received),
       averageTicket: totals.orders ? Math.round(totals.sales / totals.orders) : 0,
       expectedCash, actualCash, variance: actualCash === null ? null : actualCash - expectedCash,
       shiftOpen: row.shift_id !== null && row.closed_at === null,

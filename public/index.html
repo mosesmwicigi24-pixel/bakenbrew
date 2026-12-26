@@ -129,6 +129,7 @@
         <p class="order-code" id="result-code"></p>
         <p id="result-total"></p>
         <button class="button button-outline" id="track-recent-order" type="button">Check pickup status</button>
+        <button class="button button-outline sandbox-cta" id="paystack-from-order" type="button" aria-haspopup="dialog" aria-controls="payment-dialog" hidden>Try Paystack test checkout</button>
       </div>
     </div>
   </dialog>
@@ -173,6 +174,28 @@
         <button class="button button-primary full-width" id="submit-tracking" type="submit">Check status <span class="arrow-icon" aria-hidden="true"></span></button>
       </form>
       <div class="tracking-result" id="tracking-result" role="status" hidden></div>
+      <button class="button button-outline sandbox-cta" id="paystack-from-tracking" type="button" aria-haspopup="dialog" aria-controls="payment-dialog" hidden>Try Paystack test checkout</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="payment-dialog" aria-labelledby="payment-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Paystack sandbox · test only</span>
+          <h2 id="payment-title" tabindex="-1">Test checkout</h2>
+        </div>
+        <button class="icon-button close-dialog" type="button" aria-label="Close test checkout">×</button>
+      </div>
+      <p class="sandbox-order small" id="payment-order-reference"></p>
+      <p class="muted small sandbox-description">Use a test email and test payment details on Paystack. You can still pay at pickup.</p>
+      <form class="order-form" id="payment-form">
+        <label for="payment-email">Test email address</label>
+        <input id="payment-email" name="email" type="email" maxlength="254" placeholder="tester@example.com" autocomplete="off" required>
+        <button class="button button-primary full-width" id="submit-payment" type="submit"><span id="submit-payment-label">Continue to Paystack test checkout</span><span class="arrow-icon" aria-hidden="true"></span></button>
+        <p class="form-error" id="payment-error" role="alert" hidden></p>
+      </form>
+      <a class="button button-outline sandbox-cta" id="payment-check-link" hidden>Check test payment status</a>
     </div>
   </dialog>
 

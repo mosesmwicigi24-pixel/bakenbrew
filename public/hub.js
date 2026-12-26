@@ -258,10 +258,11 @@ function availableOrderActions(order) {
   if (order.status === 'preparing') actions.push('ready');
   if (role === 'barista') return actions;
   const tillOpen = dashboard.metrics?.shiftOpen;
+  const waitingForSandbox = ['initializing', 'pending', 'needs_review'].includes(order.hostedStatus);
   if (order.status === 'ready' && order.paymentStatus === 'paid') actions.push('complete');
-  if (active(order) && order.paymentStatus === 'unpaid' && tillOpen) actions.push('collect');
-  if (role === 'manager' && order.paymentStatus === 'paid' && tillOpen) actions.push('refund');
-  if (active(order) && order.paymentStatus === 'unpaid') actions.push('cancel');
+  if (active(order) && order.paymentStatus === 'unpaid' && tillOpen && !waitingForSandbox) actions.push('collect');
+  if (role === 'manager' && order.paymentStatus === 'paid' && tillOpen && order.paymentTender !== 'paystack_sandbox') actions.push('refund');
+  if (active(order) && order.paymentStatus === 'unpaid' && !waitingForSandbox) actions.push('cancel');
   return actions;
 }
 
@@ -285,8 +286,11 @@ function renderOrders() {
     }).join('');
     const status = order.status === 'ready' || order.status === 'completed' ? 'good' : active(order) ? 'wait' : '';
     const payment = order.paymentStatus === 'paid' ? 'good' : order.paymentStatus === 'refunded' ? 'closed' : 'wait';
+    const paymentLabel = order.paymentTender === 'paystack_sandbox' ? 'Sandbox paid' :
+      order.hostedStatus === 'needs_review' ? 'Sandbox needs review' :
+      ['initializing', 'pending'].includes(order.hostedStatus) ? 'Sandbox pending' : human(order.paymentStatus);
     return `<article class="order-row">
-      <div class="row-heading"><div><h3>${escapeHtml(name || order.code)}</h3><p class="row-description">${details.map(escapeHtml).join(' · ')}</p></div><div class="row-badges">${badge(human(order.status), status)}${barista ? '' : badge(human(order.paymentStatus), payment)}</div></div>
+      <div class="row-heading"><div><h3>${escapeHtml(name || order.code)}</h3><p class="row-description">${details.map(escapeHtml).join(' · ')}</p></div><div class="row-badges">${badge(human(order.status), status)}${barista ? '' : badge(paymentLabel, payment)}</div></div>
       <div class="order-detail"><ul>${lines}</ul>${barista ? '' : `<strong>${money(order.total)}</strong>`}</div>
       ${actions.length ? `<div class="row-actions">${actions.join('')}</div>` : ''}
     </article>`;
@@ -309,7 +313,7 @@ function openReceipt(order) {
   }).join('');
   const receipt = `<article class="receipt-sheet">
     <h3>Bake and Brew Caffee</h3>
-    <p>Pilot till receipt · ${escapeHtml(order.code)}</p>
+    <p>${order.paymentTender === 'paystack_sandbox' ? 'Sandbox receipt · no real transfer' : 'Pilot till receipt'} · ${escapeHtml(order.code)}</p>
     <p class="row-description">Ordered ${escapeHtml(dateTime(order.createdAt))} · ${escapeHtml(serviceLabel(order.service))}</p>
     <table><thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Amount</th></tr></thead>
       <tbody>${lines}</tbody><tfoot><tr><td colspan="3">Total paid</td><td>${money(order.total)}</td></tr></tfoot>
@@ -569,9 +573,13 @@ function renderSocial() {
   if (channels.some((channel) => channel.id === selected)) byId('draft-channel').value = selected;
   byId('draft-list').innerHTML = dashboard.drafts.map((draft) => {
     const channel = channels.find((item) => item.id === draft.channel);
-    return `<article class="draft-row"><div class="row-heading"><div><h3>${escapeHtml(channel?.name || human(draft.channel))}</h3><p class="row-description">${escapeHtml(dateTime(draft.createdAt))}</p></div>${badge(human(draft.status), draft.status === 'approved' ? 'good' : 'wait')}</div><p class="draft-body">${escapeHtml(draft.body)}</p>
+    return `<article class="draft-row" data-draft-row="${escapeHtml(draft.id)}"><div class="row-heading"><div><h3>${escapeHtml(channel?.name || human(draft.channel))}</h3><p class="row-description">${escapeHtml(dateTime(draft.createdAt))}</p></div>${badge(human(draft.status), draft.status === 'approved' ? 'good' : 'wait')}</div><p class="draft-body">${escapeHtml(draft.body)}</p>
     ${draft.status === 'draft' ? `<div class="row-actions"><button class="button secondary compact" type="button" data-approve="${escapeHtml(draft.id)}">Approve draft</button></div>` : ''}</article>`;
   }).join('') || empty('No social drafts yet.');
+  window.CafeDraftPlanner?.mount(byId('draft-list'), dashboard.drafts, (id, scheduledFor, button, feedback) =>
+    mutate(button, `/api/staff/drafts/${encodeURIComponent(id)}/schedule`, { method: 'PUT', body: { scheduledFor } }, {
+      success: scheduledFor ? 'Planned time saved.' : 'Planned time cleared.', feedback,
+    }));
 }
 
 function confirmAction(title, detail, action) {
