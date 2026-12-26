@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f2e8">
+  <meta name="description" content="Explore coffee and cakes at Bake and Brew Caffee. Ask Hazel about the menu and order ahead for pickup.">
+  <title>Bake and Brew Caffee — Coffee &amp; Cake</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/site.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="page-width header-inner">
+      <a class="brand" href="/" aria-label="Bake and Brew Caffee home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-type"><strong>Bake and Brew</strong><small>Caffee</small></span>
+      </a>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <a href="#menu">Menu</a>
+        <a href="#visit">Visit us</a>
+      </nav>
+      <button class="button header-order" id="open-cart" type="button" aria-haspopup="dialog" aria-controls="cart-dialog">
+        <span class="bag-icon" aria-hidden="true"></span>
+        <span>Pickup order</span>
+        <span class="cart-count" id="cart-count" hidden aria-label="Items in order">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="page-width hero-inner">
+        <span class="eyebrow hero-kicker">The Bake and Brew café</span>
+        <h1 id="hero-title">Coffee first.<br><em>Cake always.</em></h1>
+        <p>Espresso, chocolate cake, and a little time to sit with both.</p>
+        <a class="button button-primary hero-button" href="#menu">Explore the menu <span class="arrow-icon" aria-hidden="true"></span></a>
+      </div>
+    </section>
+
+    <section class="menu-section page-width" id="menu" aria-labelledby="menu-title">
+      <div class="menu-heading">
+        <div>
+          <span class="eyebrow">Order ahead for pickup</span>
+          <h2 id="menu-title">The café menu</h2>
+        </div>
+        <div class="menu-filters" id="menu-filters" role="group" aria-label="Filter the menu" hidden></div>
+      </div>
+      <div class="menu-loading" id="menu-loading" role="status">Loading the menu…</div>
+      <div class="menu-grid" id="menu-items" aria-live="polite"></div>
+      <noscript><p>Enable JavaScript to view the café menu and order for pickup.</p></noscript>
+    </section>
+
+    <section class="visit-section" id="visit" aria-labelledby="visit-title">
+      <div class="page-width visit-inner">
+        <div>
+          <span class="eyebrow">Visit the café</span>
+          <h2 id="visit-title">See you<br><em>at the counter.</em></h2>
+        </div>
+        <dl class="visit-details">
+          <div>
+            <dt>Opening hours</dt>
+            <dd id="visit-hours">Check back for opening hours.</dd>
+          </div>
+          <div>
+            <dt>Location</dt>
+            <dd id="visit-address">Check back for the café address.</dd>
+          </div>
+        </dl>
+        <div class="visit-pickup">
+          <p>Order ahead, then pay when you pick up at the counter.</p>
+          <a class="text-link" href="#menu">Order for pickup <span class="arrow-icon" aria-hidden="true"></span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="page-width footer-inner">
+      <a class="brand" href="/" aria-label="Bake and Brew Caffee home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-type"><strong>Bake and Brew</strong><small>Caffee</small></span>
+      </a>
+      <div class="footer-links">
+        <button class="subtle-button" id="open-tracking" type="button" aria-haspopup="dialog" aria-controls="tracking-dialog">Track a pickup order</button>
+        <a href="/hub">Staff hub</a>
+      </div>
+    </div>
+  </footer>
+
+  <button class="hazel-launch" id="open-hazel" type="button" aria-haspopup="dialog" aria-controls="hazel-dialog">
+    <span class="hazel-spark" aria-hidden="true">✦</span> Ask Hazel
+  </button>
+  <p class="toast" id="toast" role="status" hidden></p>
+
+  <dialog class="drawer" id="cart-dialog" aria-labelledby="cart-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Bake and Brew Caffee</span>
+          <h2 id="cart-title" tabindex="-1">Your pickup order</h2>
+        </div>
+        <button class="icon-button close-dialog" type="button" aria-label="Close pickup order">×</button>
+      </div>
+      <div id="cart-content">
+        <div id="cart-empty" class="empty-cart">
+          <p>Your order is empty.</p>
+          <button class="button button-primary" id="browse-menu" type="button">Browse the menu <span class="arrow-icon" aria-hidden="true"></span></button>
+        </div>
+        <div id="cart-filled" hidden>
+          <ul class="cart-lines" id="cart-lines"></ul>
+          <form class="order-form" id="order-form">
+            <label for="pickup-name">Name for pickup</label>
+            <input id="pickup-name" name="name" autocomplete="name" maxlength="80" required placeholder="Your name">
+            <div class="order-total"><strong>Order total</strong><strong id="cart-total"></strong></div>
+            <p class="muted small">Pay at the counter when you collect your order.</p>
+            <button class="button button-primary full-width" id="submit-order" type="submit"><span id="submit-order-label">Place pickup order</span><span class="arrow-icon" aria-hidden="true"></span></button>
+            <p class="form-error" id="order-error" role="alert" hidden></p>
+          </form>
+        </div>
+      </div>
+      <div class="order-result" id="order-result" hidden>
+        <span class="order-result-icon" aria-hidden="true"></span>
+        <h3 tabindex="-1" id="result-title">Order received</h3>
+        <p>Use your order code when you pick up at the counter.</p>
+        <p class="order-code" id="result-code"></p>
+        <p id="result-total"></p>
+        <button class="button button-outline" id="track-recent-order" type="button">Check pickup status</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="modal" id="item-dialog" aria-labelledby="item-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Make it yours</span>
+          <h2 id="item-title" tabindex="-1"></h2>
+        </div>
+        <button class="icon-button close-dialog" type="button" aria-label="Close item options">×</button>
+      </div>
+      <p class="muted" id="item-description"></p>
+      <p class="small allergen-note" id="item-allergens" hidden></p>
+      <form id="item-form">
+        <fieldset id="item-options">
+          <legend>Add-ons</legend>
+          <div id="item-modifiers"></div>
+        </fieldset>
+        <div class="quantity-row">
+          <label for="item-quantity">Quantity</label>
+          <input id="item-quantity" name="quantity" type="number" inputmode="numeric" min="1" max="20" value="1" required>
+        </div>
+        <button class="button button-primary full-width" type="submit"><span>Add to pickup order</span><span id="item-total"></span></button>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="modal tracking-dialog" id="tracking-dialog" aria-labelledby="tracking-title">
+    <div class="dialog-inner">
+      <div class="dialog-heading">
+        <div>
+          <span class="eyebrow">Pickup counter</span>
+          <h2 id="tracking-title" tabindex="-1">Track your order</h2>
+        </div>
+        <button class="icon-button close-dialog" type="button" aria-label="Close order tracking">×</button>
+      </div>
+      <form class="order-form" id="tracking-form">
+        <label for="tracking-code">Order code</label>
+        <input id="tracking-code" name="code" autocapitalize="characters" maxlength="64" required>
+        <button class="button button-primary full-width" id="submit-tracking" type="submit">Check status <span class="arrow-icon" aria-hidden="true"></span></button>
+      </form>
+      <div class="tracking-result" id="tracking-result" role="status" hidden></div>
+    </div>
+  </dialog>
+
+  <dialog class="hazel-dialog" id="hazel-dialog" aria-labelledby="hazel-title">
+    <div class="hazel-header">
+      <span class="hazel-avatar" aria-hidden="true">✦</span>
+      <div>
+        <h2 id="hazel-title" tabindex="-1">Hazel</h2>
+        <p>Bake and Brew café assistant</p>
+      </div>
+      <button class="icon-button close-dialog" type="button" aria-label="Close Hazel">×</button>
+    </div>
+    <div class="chat-log" id="chat-log" role="log" aria-label="Conversation with Hazel" aria-live="polite" aria-relevant="additions">
+      <div class="chat-message"><p>Hi, I’m Hazel. Ask me about the menu, ingredients, or picking up an order.</p></div>
+    </div>
+    <div class="chat-suggestions" id="chat-suggestions" aria-label="Suggested questions">
+      <button type="button">What coffee do you have?</button>
+      <button type="button">What cakes are available?</button>
+      <button type="button">How does pickup work?</button>
+    </div>
+    <p class="chat-status" id="chat-status" role="status" hidden></p>
+    <form class="chat-form" id="chat-form">
+      <label class="visually-hidden" for="chat-message">Message Hazel</label>
+      <input id="chat-message" autocomplete="off" maxlength="600" required placeholder="Ask about the café…">
+      <button class="send-button" id="submit-chat" type="submit" aria-label="Send message"><span class="arrow-icon" aria-hidden="true"></span></button>
+    </form>
+  </dialog>
+</body>
+</html>

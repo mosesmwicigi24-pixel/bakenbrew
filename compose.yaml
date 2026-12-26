@@ -1,0 +1,59 @@
+name: cafe-management
+
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      STAFF_PASSWORD: ${STAFF_PASSWORD:?Set STAFF_PASSWORD in the Cafe Management .env file}
+      SECURE_COOKIES: ${SECURE_COOKIES:-0}
+      DATABASE_URL: postgresql://cafe:${CAFE_POSTGRES_PASSWORD:?Set CAFE_POSTGRES_PASSWORD in the Cafe Management .env file}@db:5432/cafe_management
+      REDIS_URL: redis://:${CAFE_REDIS_PASSWORD:?Set CAFE_REDIS_PASSWORD in the Cafe Management .env file}@redis:6379
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+      redis:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "${CAFE_BIND:-127.0.0.1}:${CAFE_PORT:-3017}:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cafe_management
+      POSTGRES_USER: cafe
+      POSTGRES_PASSWORD: ${CAFE_POSTGRES_PASSWORD:?Set CAFE_POSTGRES_PASSWORD in the Cafe Management .env file}
+    volumes:
+      - cafe-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U cafe -d cafe_management"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  redis:
+    image: redis:7.4-bookworm
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${CAFE_REDIS_PASSWORD:?Set CAFE_REDIS_PASSWORD in the Cafe Management .env file}
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${CAFE_REDIS_PASSWORD:?Set CAFE_REDIS_PASSWORD in the Cafe Management .env file}"]
+    volumes:
+      - cafe-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  cafe-postgres-data:
+  cafe-redis-data:

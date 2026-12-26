@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#24342c">
+  <title>Staff Hub | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/hub.css">
+  <script src="/hub.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <main id="signin" class="signin" aria-labelledby="signin-title" hidden>
+    <section class="signin-card">
+      <div class="brand signin-brand"><span class="brand-mark" aria-hidden="true"></span><span>Bake and Brew Caffee</span></div>
+      <p class="eyebrow">CAFÉ MANAGEMENT</p>
+      <h1 id="signin-title">Staff Hub</h1>
+      <p class="muted">Sign in to manage orders, the till, and your café menu.</p>
+      <form id="signin-form">
+        <label class="field">Staff password<input type="password" name="password" autocomplete="current-password" required></label>
+        <button class="button primary" type="submit">Sign in</button>
+        <p class="form-error" id="signin-error" role="alert" hidden></p>
+      </form>
+      <a class="text-link" href="/">Back to café website <span aria-hidden="true">↗</span></a>
+    </section>
+  </main>
+  <div id="boot" class="boot" role="status">Opening Staff Hub…</div>
+  <div id="staff-app" class="shell" hidden>
+    <aside class="sidebar" aria-label="Staff navigation">
+      <a class="brand" href="#overview"><span class="brand-mark" aria-hidden="true"></span><span>Bake and Brew<small>STAFF HUB</small></span></a>
+      <nav class="nav" aria-label="Hub sections">
+        <a href="#overview" data-view="overview"><span class="nav-icon" aria-hidden="true">◧</span>Overview</a>
+        <a href="#counter" data-view="counter"><span class="nav-icon" aria-hidden="true">⊕</span>Counter order</a>
+        <a href="#menu" data-view="menu"><span class="nav-icon" aria-hidden="true">▤</span>Menu &amp; stock</a>
+        <a href="#hazel" data-view="hazel"><span class="nav-icon" aria-hidden="true">✦</span>Hazel handoffs</a>
+        <a href="#social" data-view="social"><span class="nav-icon" aria-hidden="true">◎</span>Social drafts</a>
+      </nav>
+      <div class="sidebar-foot">
+        <a href="/" class="sidebar-link">Café website <span aria-hidden="true">↗</span></a>
+        <button class="sidebar-link" id="signout" type="button">Sign out <span aria-hidden="true">↪</span></button>
+      </div>
+    </aside>
+    <main class="workspace" id="main" tabindex="-1">
+      <header class="topline"><span>CAFE MANAGEMENT</span><span class="topline-right"><span class="pilot"><span class="status-dot" aria-hidden="true"></span>Pilot workspace</span><button type="button" class="button secondary compact" id="refresh">Refresh</button></span></header>
+      <div id="page-error" class="page-error" role="alert" hidden></div>
+      <section id="overview-view" data-section="overview" aria-labelledby="overview-title">
+        <div class="page-heading">
+          <div><h1 id="overview-title">Café overview</h1><p class="muted">Track your orders, sales, and cash till in one place.</p></div>
+          <a class="button primary" href="#counter"><span aria-hidden="true">＋</span> Counter order</a>
+        </div>
+        <div id="metrics" class="metric-grid" aria-label="Sales metrics"></div>
+        <section class="channel-sales" aria-labelledby="channel-sales-title"><h2 id="channel-sales-title">Sales by channel</h2><dl id="channel-sales"></dl></section>
+        <div class="overview-grid">
+          <section class="panel queue" aria-labelledby="queue-title">
+            <div class="panel-heading"><div><h2 id="queue-title">Order queue</h2><p class="muted">Web and counter orders</p></div><div class="filters" aria-label="Filter orders"><button type="button" data-filter="active" aria-pressed="true">Active</button><button type="button" data-filter="all" aria-pressed="false">All orders</button></div></div>
+            <div id="orders"></div>
+          </section>
+          <section class="panel till" aria-labelledby="till-title">
+            <div class="panel-heading"><div><h2 id="till-title">Cash till</h2><p class="muted">Open and reconcile the shift</p></div><span id="till-state" class="badge"></span></div>
+            <dl id="till-metrics" class="till-metrics"></dl>
+            <form id="shift-form" class="stack-form">
+              <label class="field" for="shift-amount"><span id="shift-label">Opening float</span><input id="shift-amount" name="amount" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" placeholder="0.00" required></label>
+              <button id="shift-submit" class="button primary" type="submit">Open shift</button>
+            </form>
+          </section>
+        </div>
+      </section>
+      <section id="counter-view" data-section="counter" aria-labelledby="counter-title" hidden>
+        <div class="page-heading"><div><h1 id="counter-title">Counter order</h1><p class="muted">Build a ticket for dine-in, takeaway, or pickup.</p></div><a class="button secondary" href="#overview">View queue</a></div>
+        <div class="counter-grid">
+          <section class="panel order-builder"><div class="panel-heading"><div><h2>Menu</h2><p class="muted">Select an item to add it to the ticket.</p></div></div><div id="counter-menu" class="counter-menu"></div></section>
+          <section class="panel ticket" aria-labelledby="ticket-title"><div class="panel-heading"><div><h2 id="ticket-title">Current ticket</h2><p class="muted">Review the items and guest details.</p></div></div>
+            <div id="cart-items" class="cart-items"></div>
+            <div class="ticket-total"><span>Ticket total</span><strong id="cart-total">KSh 0.00</strong></div>
+            <form id="counter-form" class="stack-form">
+              <label class="field">Guest name<input name="name" autocomplete="off" maxlength="80" required></label>
+              <div class="field"><label for="counter-service">Service</label><select name="service" id="counter-service"><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option><option value="pickup">Pickup</option></select></div>
+              <button class="button primary" id="counter-submit" type="submit">Submit order</button>
+              <p class="muted small" id="counter-payment-note">Collect cash from the order queue when the till is open.</p>
+            </form>
+          </section>
+        </div>
+      </section>
+      <section id="menu-view" data-section="menu" aria-labelledby="menu-title" hidden>
+        <div class="page-heading"><div><h1 id="menu-title">Menu &amp; stock</h1><p class="muted">Manage menu availability and track stock at the café.</p></div></div>
+        <section class="panel" aria-label="Manage menu availability"><div id="menu-list" class="menu-list"></div></section>
+      </section>
+      <section id="hazel-view" data-section="hazel" aria-labelledby="hazel-title" hidden>
+        <div class="page-heading"><div><h1 id="hazel-title">Hazel handoffs</h1><p class="muted">Review conversations the café assistant has passed to staff.</p></div><span id="handoff-count" class="badge"></span></div>
+        <section class="panel" aria-label="Handoff queue"><div id="handoffs" class="handoffs"></div></section>
+      </section>
+      <section id="social-view" data-section="social" aria-labelledby="social-title" hidden>
+        <div class="page-heading"><div><h1 id="social-title">Social drafts</h1><p class="muted">Prepare and approve copy for your café accounts.</p></div></div>
+        <div id="channel-list" class="channel-list" aria-label="Social account connections"></div>
+        <div class="social-grid">
+          <section class="panel" aria-labelledby="drafts-title"><div class="panel-heading"><div><h2 id="drafts-title">Draft queue</h2><p class="muted">Approval records an internal review.</p></div></div><div id="draft-list"></div></section>
+          <section class="panel" aria-labelledby="draft-form-title"><div class="panel-heading"><div><h2 id="draft-form-title">New draft</h2><p class="muted">Write copy for staff review.</p></div></div><form id="draft-form" class="stack-form"><div class="field"><label for="draft-channel">Channel</label><select name="channel" id="draft-channel" required></select></div><label class="field">Post copy<textarea name="body" rows="5" maxlength="2200" placeholder="Fresh from the oven today…" required></textarea></label><button class="button primary" type="submit">Save draft</button><p class="muted small">Live publishing is unavailable in this pilot.</p></form></section>
+        </div>
+      </section>
+      <footer class="main-footer">Bake and Brew Caffee <span aria-hidden="true">·</span> Staff Hub</footer>
+    </main>
+  </div>
+  <dialog id="item-dialog" aria-labelledby="item-dialog-title">
+    <form id="item-form">
+      <div class="dialog-heading"><div><h2 id="item-dialog-title"></h2><p id="item-dialog-price" class="muted"></p></div><button type="button" class="icon-button" id="item-dialog-close" aria-label="Close item customisation">×</button></div>
+      <div id="item-options"></div>
+      <label class="field">Quantity<input name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
+      <button type="submit" id="add-item" class="button primary">Add to ticket</button>
+    </form>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <div class="dialog-heading"><div><h2 id="confirm-title"></h2><p id="confirm-detail" class="muted"></p></div></div>
+      <div class="dialog-actions"><button type="submit" class="button secondary" value="back">Go back</button><button type="submit" class="button primary" id="confirm-action" value="confirm"></button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

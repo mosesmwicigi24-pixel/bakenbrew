@@ -1,0 +1,286 @@
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
+const { once } = require('node:events');
+const { createServer } = require('node:net');
+const { resolve } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+const { test } = require('node:test');
+const { Client } = require('pg');
+const { createClient } = require('redis');
+
+const project = resolve(__dirname, '..');
+const password = 'pilot-staff-test-password-2026';
+
+async function openPort() {
+  const socket = createServer();
+  socket.listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  await new Promise((resolveClose, rejectClose) => {
+    socket.close(error => error ? rejectClose(error) : resolveClose());
+  });
+  return port;
+}
+
+async function startFixture(t) {
+  const { DATABASE_URL, REDIS_URL } = process.env;
+  assert.ok(DATABASE_URL && REDIS_URL, 'Set DATABASE_URL and REDIS_URL to disposable pilot test services.');
+
+  const fixtureId = randomBytes(10).toString('hex');
+  const schema = `cafe_test_${fixtureId}`;
+  const keyPrefix = `cafe-management-test-${fixtureId}`;
+  const database = new Client({ connectionString: DATABASE_URL });
+  const workers = [];
+  let schemaCreated = false;
+
+  t.after(async () => {
+    const stopped = await Promise.allSettled(workers.map(stop => stop()));
+    const cleaned = await Promise.allSettled([
+      (async () => {
+        try {
+          if (schemaCreated) await database.query(`DROP SCHEMA "${schema}" CASCADE`);
+        } finally {
+          await database.end();
+        }
+      })(),
+      workers.length ? clearRedisNamespace(REDIS_URL, keyPrefix) : Promise.resolve(),
+    ]);
+    const errors = [...stopped, ...cleaned].filter(result => result.status === 'rejected');
+    if (errors.length) throw new AggregateError(errors.map(result => result.reason), 'Pilot fixture cleanup failed.');
+  });
+
+  await database.connect();
+  await database.query(`CREATE SCHEMA "${schema}"`);
+  schemaCreated = true;
+
+  const databaseUrl = new URL(DATABASE_URL);
+  const options = [databaseUrl.searchParams.get('options'), `-c search_path=${schema}`].filter(Boolean);
+  databaseUrl.searchParams.set('options', options.join(' '));
+  return () => startPilot(workers, {
+    DATABASE_URL: databaseUrl.href,
+    REDIS_URL,
+    REDIS_KEY_PREFIX: keyPrefix,
+  });
+}
+
+async function clearRedisNamespace(url, keyPrefix) {
+  const client = createClient({ url, socket: { connectTimeout: 2500, reconnectStrategy: false } });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    for await (const keys of client.scanIterator({ MATCH: `${keyPrefix}*` })) {
+      if (keys.length) await client.del(keys);
+    }
+  } finally {
+    if (client.isOpen) client.destroy();
+  }
+}
+
+async function startPilot(workers, connections) {
+  const port = await openPort();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, ['server.js'], {
+    cwd: project,
+    env: {
+      ...process.env,
+      ...connections,
+      HOST: '127.0.0.1',
+      PORT: String(port),
+      SECURE_COOKIES: '0',
+      STAFF_PASSWORD: password,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let serverLog = '';
+  for (const output of [child.stdout, child.stderr]) {
+    output.on('data', buffer => { serverLog += buffer; });
+  }
+  const stopped = once(child, 'close');
+  workers.push(async () => {
+    child.kill('SIGTERM');
+    const killTimeout = setTimeout(() => child.kill('SIGKILL'), 2500);
+    killTimeout.unref();
+    try {
+      await stopped;
+    } finally {
+      clearTimeout(killTimeout);
+    }
+  });
+  const deadline = Date.now() + 12000;
+  while (Date.now() < deadline && child.exitCode === null) {
+    const health = await fetch(`${baseUrl}/healthz`).catch(() => null);
+    if (health?.ok) return baseUrl;
+    await delay(50);
+  }
+  assert.fail(`The isolated café server failed to start.\n${serverLog}`);
+}
+
+test('café pilot uses one ledger for pickup, POS, preparation, stock and cash reconciliation', async t => {
+  const startPilot = await startFixture(t);
+  const baseUrl = await startPilot();
+  const replicaUrl = await startPilot();
+  let staffCookie;
+
+  async function request(path, { method = 'GET', body, staff, key, expected, origin = baseUrl } = {}) {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (staff) headers.Cookie = staffCookie;
+    if (key) headers['Idempotency-Key'] = key;
+    const response = await fetch(`${origin}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await response.json();
+    if (expected) {
+      assert.ok(expected.includes(response.status), `${method} ${path}: ${response.status} ${JSON.stringify(payload)}`);
+    } else {
+      assert.ok(response.ok, `${method} ${path}: ${response.status} ${JSON.stringify(payload)}`);
+    }
+    return { payload, status: response.status, cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  }
+
+  const dashboard = async () => (await request('/api/staff/dashboard', { staff: true })).payload;
+  const shift = (action, amount) => request('/api/staff/shift', { method: 'POST', staff: true, body: { action, amount } });
+  const changeOrder = (code, action, expected) => request(`/api/staff/orders/${code}`, {
+    method: 'PATCH', staff: true, body: { action }, expected,
+  });
+  const orderBody = (id, modifiers = []) => ({ name: 'Pilot Guest', items: [{ id, quantity: 2, modifiers }] });
+
+  await request('/api/staff/dashboard', { expected: [401] });
+  assert.equal((await fetch(`${baseUrl}/.env`)).status, 404);
+  for (const path of ['/', '/site.js', '/hub', '/hub.js', '/api/menu']) {
+    const response = await fetch(`${baseUrl}${path}`);
+    assert.ok(response.ok, `${path} is available before sign-in`);
+    assert.equal((await response.text()).includes(password), false, `${path} keeps the staff password private`);
+  }
+  await request('/api/staff/login', { method: 'POST', body: { password: 'incorrect-pilot-test' }, expected: [401] });
+  const login = await request('/api/staff/login', { method: 'POST', body: { password } });
+  assert.ok(login.cookie);
+  staffCookie = login.cookie;
+  await request('/api/staff/dashboard', { staff: true, origin: replicaUrl });
+
+  const { payload: menu } = await request('/api/menu');
+  assert.equal(menu.currency, 'KES');
+  assert.equal(menu.demo, true);
+  assert.ok(menu.items.every(row => !Object.hasOwn(row, 'stock') && !Object.hasOwn(row, 'enabled')));
+  const item = menu.items.find(row => row.available && row.modifiers?.length) ?? menu.items.find(row => row.available);
+  assert.ok(item, 'sample menu includes a sellable item');
+  const modifier = item.modifiers[0];
+  const modifiers = modifier ? [modifier.id] : [];
+  const expectedTotal = 2 * (item.price + (modifier?.price ?? 0));
+  const initialStock = 8;
+  await request(`/api/staff/menu/${item.id}`, { method: 'PATCH', staff: true, body: { stock: initialStock, available: true } });
+
+  const payload = orderBody(item.id, modifiers);
+  await request('/api/orders', { method: 'POST', body: payload, expected: [400, 422] });
+  const [first, duplicate] = await Promise.all([
+    request('/api/orders', { method: 'POST', key: 'pilot-pickup-001', body: payload }),
+    request('/api/orders', { method: 'POST', key: 'pilot-pickup-001', body: payload, origin: replicaUrl }),
+  ]);
+  assert.deepEqual([first.status, duplicate.status].sort(), [200, 201]);
+  const order = first.payload.order;
+  assert.equal(order.code, duplicate.payload.order.code);
+  assert.equal(order.total, expectedTotal);
+  await request('/api/orders', {
+    method: 'POST', key: 'pilot-pickup-001', body: { ...payload, name: 'Different Guest' }, expected: [409],
+  });
+  const tracked = (await request(`/api/orders/${order.code}`)).payload.order;
+  assert.equal(tracked.code, order.code);
+  assert.equal(Object.hasOwn(tracked, 'name'), false);
+  const afterOrder = await dashboard();
+  assert.equal(afterOrder.orders.filter(row => row.code === order.code).length, 1);
+  assert.equal(afterOrder.menu.find(row => row.id === item.id).stock, initialStock - 2);
+
+  await changeOrder(order.code, 'collect', [400, 409, 422]);
+  const openingCash = 50000;
+  await shift('open', openingCash);
+  await changeOrder(order.code, 'prepare');
+  await changeOrder(order.code, 'ready');
+  await changeOrder(order.code, 'complete', [400, 409, 422]);
+  await changeOrder(order.code, 'collect');
+  await changeOrder(order.code, 'complete');
+  const paidDashboard = await dashboard();
+  assert.equal(paidDashboard.metrics.received, expectedTotal);
+  assert.equal(paidDashboard.metrics.expectedCash, openingCash + expectedTotal);
+  await changeOrder(order.code, 'refund');
+  const refundedDashboard = await dashboard();
+  assert.equal(refundedDashboard.metrics.refunds, expectedTotal);
+  assert.equal(refundedDashboard.metrics.expectedCash, openingCash);
+
+  const counter = await request('/api/staff/orders', {
+    method: 'POST', staff: true, key: 'pilot-counter-001', body: { ...orderBody(item.id), service: 'dine_in' },
+  });
+  const counterOrder = counter.payload.order;
+  const counterStock = (await dashboard()).menu.find(row => row.id === item.id).stock;
+  await changeOrder(counterOrder.code, 'cancel');
+  assert.equal((await dashboard()).menu.find(row => row.id === item.id).stock, counterStock + 2);
+  await request(`/api/staff/menu/${item.id}`, { method: 'PATCH', staff: true, body: { stock: 0 } });
+  await request('/api/orders', { method: 'POST', key: 'pilot-sold-out-001', body: payload, expected: [400, 409, 422] });
+
+  const countingDifference = 125;
+  await shift('close', openingCash - countingDifference);
+  const closed = (await dashboard()).metrics;
+  assert.equal(closed.shiftOpen, false);
+  assert.equal(closed.variance, -countingDifference);
+
+  await request(`/api/staff/menu/${item.id}`, { method: 'PATCH', staff: true, body: { stock: 2 } });
+  const attempts = await Promise.all([
+    request('/api/orders', { method: 'POST', key: 'pilot-final-stock-a', body: payload, expected: [201, 409] }),
+    request('/api/orders', { method: 'POST', key: 'pilot-final-stock-b', body: payload, expected: [201, 409], origin: replicaUrl }),
+  ]);
+  assert.deepEqual(attempts.map(attempt => attempt.status).sort(), [201, 409]);
+  const winner = attempts.find(attempt => attempt.status === 201).payload.order;
+  const afterRace = await dashboard();
+  assert.equal(afterRace.orders.filter(row => row.code === winner.code).length, 1);
+  assert.equal(afterRace.orders.length, 3);
+  assert.equal(afterRace.menu.find(row => row.id === item.id).stock, 0);
+});
+
+test('Hazel routes an allergen enquiry to staff and social approval stays inside the hub', async t => {
+  const startPilot = await startFixture(t);
+  const baseUrl = await startPilot();
+  const json = { 'Content-Type': 'application/json' };
+  const hazel = await fetch(`${baseUrl}/api/hazel`, {
+    method: 'POST', headers: json, body: JSON.stringify({ message: 'I have a severe nut allergy. Is the cake safe for me?' }),
+  });
+  assert.ok(hazel.ok);
+  const answer = await hazel.json();
+  assert.equal(answer.handoff, true);
+  assert.ok(answer.caseCode);
+
+  const login = await fetch(`${baseUrl}/api/staff/login`, {
+    method: 'POST', headers: json, body: JSON.stringify({ password }),
+  });
+  assert.ok(login.ok);
+  const staff = { ...json, Cookie: login.headers.get('set-cookie').split(';')[0] };
+  const dashboard = async () => {
+    const response = await fetch(`${baseUrl}/api/staff/dashboard`, { headers: staff });
+    assert.ok(response.ok);
+    return response.json();
+  };
+  const initial = await dashboard();
+  assert.ok(initial.handoffs.some(item => item.code === answer.caseCode));
+  assert.equal(initial.channels.length, 4);
+  assert.ok(initial.channels.every(channel => channel.status !== 'connected'));
+  const handled = await fetch(`${baseUrl}/api/staff/handoffs/${answer.caseCode}`, {
+    method: 'PATCH', headers: staff, body: JSON.stringify({ status: 'resolved' }),
+  });
+  assert.ok(handled.ok);
+
+  const body = 'Try a freshly brewed coffee with a slice of cake.';
+  const created = await fetch(`${baseUrl}/api/staff/drafts`, {
+    method: 'POST', headers: staff, body: JSON.stringify({ channel: initial.channels[0].id, body }),
+  });
+  assert.ok(created.ok);
+  const draft = (await dashboard()).drafts.find(item => item.body === body);
+  assert.equal(draft.status, 'draft');
+  const approved = await fetch(`${baseUrl}/api/staff/drafts/${draft.id}`, {
+    method: 'PATCH', headers: staff, body: JSON.stringify({ status: 'approved' }),
+  });
+  assert.ok(approved.ok);
+  const final = await dashboard();
+  assert.equal(final.drafts.find(item => item.id === draft.id).status, 'approved');
+  assert.equal(final.handoffs.find(item => item.code === answer.caseCode).status, 'resolved');
+});

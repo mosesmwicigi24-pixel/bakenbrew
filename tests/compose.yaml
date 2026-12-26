@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: cafe_test
+      POSTGRES_USER: cafe_test
+      POSTGRES_PASSWORD: ${CAFE_TEST_PASSWORD:?required}
+    ports:
+      - "127.0.0.1::5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "cafe_test", "-d", "cafe_test"]
+      interval: 1s
+      timeout: 3s
+      retries: 25
+  redis:
+    image: redis:7.4-bookworm
+    environment:
+      REDISCLI_AUTH: ${CAFE_TEST_PASSWORD:?required}
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--requirepass", "${CAFE_TEST_PASSWORD:?required}"]
+    ports:
+      - "127.0.0.1::6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 25
