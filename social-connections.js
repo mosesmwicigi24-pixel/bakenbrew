@@ -4,6 +4,12 @@ const { createHash } = require('node:crypto');
 const { requireInput } = require('./domain.js');
 
 const statusRetention = 60 * 60 * 24;
+const messages = {
+  denied: 'The provider rejected the access token or account permissions.',
+  unconfirmed: 'The provider did not confirm the selected account.',
+  unavailable: 'The provider could not be reached. Try verifying again.',
+};
+const verificationMessages = new Set(Object.values(messages));
 
 function accountDefinitions(config) {
   const graphVersion = config.CAFE_META_GRAPH_VERSION || 'v24.0';
@@ -28,13 +34,32 @@ function accountDefinitions(config) {
   };
 }
 
+function cachedSummary(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  let summary;
+  try {
+    summary = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  const checkedAt = summary?.checkedAt;
+  if (typeof checkedAt !== 'string' || !Number.isFinite(Date.parse(checkedAt))) return null;
+  if (summary.status === 'verified' && typeof summary.account === 'string' && summary.account.length <= 100) {
+    return { status: 'verified', account: summary.account, checkedAt };
+  }
+  if (summary.status === 'error' && verificationMessages.has(summary.message)) {
+    return { status: 'error', message: summary.message, checkedAt };
+  }
+  return null;
+}
+
 function openSocialConnections(cache, prefix, config = process.env, request = fetch) {
   const definitions = accountDefinitions(config);
   const ready = definition => Boolean(definition?.token && definition.url);
   const key = (id) => {
     const { url, token } = definitions[id];
     const fingerprint = createHash('sha256').update(url).update('\0').update(token).digest('hex');
-    return prefix + ':social-check:' + id + ':' + fingerprint;
+    return prefix + ':social-check:v2:' + id + ':' + fingerprint;
   };
 
   async function verify(id) {
@@ -49,22 +74,22 @@ function openSocialConnections(cache, prefix, config = process.env, request = fe
         signal: AbortSignal.timeout(8000),
       });
       if (response.ok) {
-        const data = await response.json();
+        const data = await response.json().catch(() => null);
         const profile = id === 'tiktok' ? data?.data?.user : data;
         const identity = id === 'tiktok' ? profile?.open_id : profile?.id;
         const label = profile?.username ?? profile?.name ?? profile?.verified_name ?? profile?.display_name;
-        if (typeof identity === 'string' && identity && (id === 'tiktok' || identity === definition.id)) {
+        const identityConfirmed = id === 'tiktok' ? data?.error?.code === 'ok' : !data?.error && identity === definition.id;
+        if (identityConfirmed && typeof identity === 'string' && identity.trim()) {
           summary.status = 'verified';
           summary.account = typeof label === 'string' ? label.slice(0, 100) : '';
         }
       }
       if (summary.status === 'error') {
         summary.message = response.status === 401 || response.status === 403
-          ? 'The provider rejected the access token or account permissions.'
-          : 'The provider did not confirm the selected account.';
+          ? messages.denied : messages.unconfirmed;
       }
     } catch {
-      summary.message = 'The provider could not be reached. Try verifying again.';
+      summary.message = messages.unavailable;
     }
     await cache.set(key(id), JSON.stringify(summary), { expiration: { type: 'EX', value: statusRetention } });
     return { id, ...summary };
@@ -73,8 +98,8 @@ function openSocialConnections(cache, prefix, config = process.env, request = fe
   async function withStatus(channels) {
     return Promise.all(channels.map(async (channel) => {
       if (!ready(definitions[channel.id])) return channel;
-      const stored = await cache.get(key(channel.id));
-      return stored ? { ...channel, ...JSON.parse(stored) } : { ...channel, status: 'ready_to_verify' };
+      const stored = await cache.get(key(channel.id)).catch(() => null);
+      return { ...channel, ...(cachedSummary(stored) ?? { status: 'ready_to_verify' }) };
     }));
   }
 

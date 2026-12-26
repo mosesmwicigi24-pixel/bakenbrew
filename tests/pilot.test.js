@@ -189,6 +189,58 @@ test('pickup settings close new website orders while preserving successful check
   assert.equal(counter.status, 201);
 });
 
+test('optional customer phone stays public and follows saved Hazel cases only while configured', async t => {
+  const startPilot = await startFixture(t);
+  const baseUrl = await startPilot();
+  const json = { 'Content-Type': 'application/json' };
+  const login = await fetch(baseUrl + '/api/staff/login', {
+    method: 'POST', headers: json, body: JSON.stringify({ password }),
+  });
+  assert.equal(login.status, 200);
+  const staff = { ...json, Cookie: login.headers.get('set-cookie').split(';')[0] };
+  const settings = {
+    hours: 'Daily · 10:00 am–5:00 pm', address: 'Test address', pickupEnabled: true, pickupMessage: '',
+  };
+  const update = body => fetch(baseUrl + '/api/staff/settings', {
+    method: 'PUT', headers: staff, body: JSON.stringify(body),
+  });
+  const publicPhone = async () => (await (await fetch(baseUrl + '/api/menu')).json()).location.customerPhone;
+  const askHazel = async message => {
+    const response = await fetch(baseUrl + '/api/hazel', {
+      method: 'POST', headers: json, body: JSON.stringify({ message }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+
+  assert.equal(await publicPhone(), '');
+  const invalid = await update({ ...settings, customerPhone: 'https://example.test' });
+  assert.equal(invalid.status, 400);
+  const saved = await update({ ...settings, customerPhone: '(020) 000-0000' });
+  assert.equal(saved.status, 200);
+  const normalized = '+254200000000';
+  assert.equal((await saved.json()).settings.customerPhone, normalized);
+  assert.equal(await publicPhone(), normalized);
+  assert.equal((await update(settings)).status, 200);
+  assert.equal(await publicPhone(), normalized);
+
+  const handoff = await askHazel('My order is missing.');
+  assert.equal(handoff.handoff, true);
+  assert.match(handoff.caseCode, /^HZ-[0-9A-F]{12}$/);
+  assert.ok(handoff.reply.includes(handoff.caseCode));
+  assert.ok(handoff.reply.includes(normalized));
+  const routineAnswer = await askHazel('Which cakes are available?');
+  assert.equal(routineAnswer.handoff, false);
+  assert.equal(routineAnswer.reply.includes(normalized), false);
+
+  assert.equal((await update({ ...settings, customerPhone: '' })).status, 200);
+  assert.equal(await publicPhone(), '');
+  const allergenQuestion = await askHazel('Is the cake safe for a nut allergy?');
+  assert.equal(allergenQuestion.handoff, true);
+  assert.ok(allergenQuestion.reply.includes(allergenQuestion.caseCode));
+  assert.equal(allergenQuestion.reply.includes(normalized), false);
+});
+
 async function openPort() {
   const socket = createServer();
   socket.listen(0, '127.0.0.1');

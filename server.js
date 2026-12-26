@@ -3,6 +3,7 @@
 const { createServer } = require('node:http');
 const { createReadStream, statSync } = require('node:fs');
 const { createHash, createHmac, randomBytes, timingSafeEqual } = require('node:crypto');
+const { isIP } = require('node:net');
 const { join } = require('node:path');
 const { Pool } = require('pg');
 const { createClient } = require('redis');
@@ -17,6 +18,7 @@ const { openHostedCheckout } = require('./hosted-checkout.js');
 const { openDraftCalendar } = require('./draft-calendar.js');
 const { openSocialInbox } = require('./social-inbox.js');
 const { dailySales } = require('./daily-sales.js');
+const { clientAddress } = require('./proxy-client.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -28,6 +30,8 @@ if (!databaseUrl || !redisUrl) throw new Error('Set DATABASE_URL and REDIS_URL t
 const redisPrefix = process.env.REDIS_KEY_PREFIX ?? 'cafe-management';
 const cookieName = 'cafe_management_session';
 const secureCookie = process.env.SECURE_COOKIES === '1' ? '; Secure' : '';
+const trustedProxy = process.env.CAFE_TRUSTED_PROXY_IP;
+if (trustedProxy && !isIP(trustedProxy)) throw new Error('CAFE_TRUSTED_PROXY_IP must be a single IP address.');
 const publicRoot = join(__dirname, 'public');
 const sessionDuration = 8 * 60 * 60;
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -148,7 +152,7 @@ function sameOrigin(request) {
 }
 
 async function rateLimit(cache, request, purpose, allowed) {
-  const key = redisPrefix + ':rate:' + purpose + ':' + sha256(request.socket.remoteAddress ?? '');
+  const key = redisPrefix + ':rate:' + purpose + ':' + sha256(clientAddress(request, trustedProxy));
   const count = await cache.eval(increaseRateCounter, { keys: [key], arguments: [] });
   requireInput(count <= allowed, 'Too many requests. Try again in a minute.', 429);
 }

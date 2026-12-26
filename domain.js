@@ -663,10 +663,13 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
       };
       const caseCode = codeFor('HZ');
       await pool.query('INSERT INTO handoffs (code, message) VALUES ($1, $2)', [caseCode, message]);
+      const customerPhone = settings?.customerPhone;
       const reply = isAllergen
         ? 'For ingredient and cross-contact questions, I’ll leave this with the café team so they can verify it. Your reference is '
-        : 'I’ve left a note for the café team. Share this reference with them when you speak: ';
-      return { reply: reply + caseCode + '.', items: [], handoff: true, caseCode };
+        : 'I’ve left a note for the café team. ' + (customerPhone
+          ? 'Your reference is ' : 'Share this reference with them when you speak: ');
+      const followUp = customerPhone ? ' Call ' + customerPhone + ' and share this reference.' : '';
+      return { reply: reply + caseCode + '.' + followUp, items: [], handoff: true, caseCode };
     }
 
     const answer = (reply, items = []) => ({ reply, items: items.map(item => item.id), handoff: false });
@@ -680,7 +683,7 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
     }
     if (/delivery|ship|card|pay|m.pesa|pick[\s-]?up/i.test(query)) {
       if (settings?.pickupEnabled === false) return answer(settings.pickupMessage || 'Pickup ordering is paused.');
-      return answer('Pilot website orders are for pickup, with payment at the counter. If you find something you like, add it to your bag to check out.');
+      return answer('Website orders are for pickup, with payment at the counter. If you find something you like, add it to your bag to check out.');
     }
     const items = await menu();
     const available = items.filter(item => item.available);

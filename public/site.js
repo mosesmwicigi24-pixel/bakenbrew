@@ -133,6 +133,13 @@ function updateVisit(location) {
   const address = displayLocation(location?.address);
   if (hours) get("visit-hours").textContent = hours;
   if (address) get("visit-address").textContent = address;
+  const phone = location?.customerPhone;
+  const hasPhone = typeof phone === "string" && /^\+[1-9]\d{7,14}$/.test(phone);
+  const phoneLink = get("visit-phone");
+  get("visit-contact").hidden = !hasPhone;
+  phoneLink.textContent = hasPhone ? phone : "";
+  if (hasPhone) phoneLink.href = `tel:${phone}`;
+  else phoneLink.removeAttribute("href");
   pickupPaused = location?.pickupEnabled === false;
   const pickupNotice = get("pickup-notice");
   pickupNotice.hidden = !pickupPaused;
@@ -687,4 +694,5 @@ get("chat-form").addEventListener("submit", (event) => {
   askHazel(get("chat-message").value.trim());
 });
 
+if (["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname)) get("staff-hub-link").href = "/hub";
 loadMenu();

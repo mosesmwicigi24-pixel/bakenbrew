@@ -25,7 +25,7 @@ test('account verification keeps provider tokens out of responses and persisted 
     assert.equal(url, 'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name');
     assert.equal(options.headers.Authorization, 'Bearer test-token');
     assert.equal(options.redirect, 'error');
-    return Response.json({ data: { user: { open_id: 'test-account', display_name: 'Sample café' } } });
+    return Response.json({ error: { code: 'ok' }, data: { user: { open_id: 'test-account', display_name: 'Sample café' } } });
   };
   const social = openSocialConnections(cache, 'test', { CAFE_TIKTOK_ACCESS_TOKEN: 'test-token' }, request);
   const initial = await social.withStatus(channels);
@@ -56,4 +56,72 @@ test('Meta verification rejects mismatched accounts and discards provider error 
   const failure = await denied.verify('instagram');
   assert.match(failure.message, /access token or account permissions/);
   assert.doesNotMatch(JSON.stringify(failure), /Provider details/);
+});
+
+test('Meta identity verification uses the selected account and endpoint for Facebook, Instagram, and WhatsApp', async () => {
+  const cache = cacheFixture();
+  const config = {
+    CAFE_FACEBOOK_PAGE_ID: '101', CAFE_FACEBOOK_ACCESS_TOKEN: 'facebook-fixture-token',
+    CAFE_INSTAGRAM_ACCOUNT_ID: '202', CAFE_INSTAGRAM_ACCESS_TOKEN: 'instagram-fixture-token',
+    CAFE_WHATSAPP_PHONE_ID: '303', CAFE_WHATSAPP_ACCESS_TOKEN: 'whatsapp-fixture-token',
+  };
+  const providers = [
+    { channel: 'facebook', url: 'https://graph.facebook.com/v24.0/101?fields=id,name', token: config.CAFE_FACEBOOK_ACCESS_TOKEN,
+      profile: { id: '101', name: 'Café Page' }, label: 'Café Page' },
+    { channel: 'instagram', url: 'https://graph.facebook.com/v24.0/202?fields=id,username', token: config.CAFE_INSTAGRAM_ACCESS_TOKEN,
+      profile: { id: '202', username: 'cafe-instagram' }, label: 'cafe-instagram' },
+    { channel: 'whatsapp', url: 'https://graph.facebook.com/v24.0/303?fields=id,verified_name', token: config.CAFE_WHATSAPP_ACCESS_TOKEN,
+      profile: { id: '303', verified_name: 'Café WhatsApp' }, label: 'Café WhatsApp' },
+  ];
+  const request = async (url, options) => {
+    const provider = providers.find(item => item.url === url);
+    assert.ok(provider);
+    assert.equal(options.headers.Authorization, 'Bearer ' + provider.token);
+    assert.equal(options.redirect, 'error');
+    return Response.json(provider.profile);
+  };
+  const social = openSocialConnections(cache, 'test', config, request);
+  for (const provider of providers) {
+    const summary = await social.verify(provider.channel);
+    assert.equal(summary.status, 'verified');
+    assert.equal(summary.account, provider.label);
+  }
+  const channels = providers.map(({ channel: id }) => ({ id, status: 'pending' }));
+  assert.deepEqual((await social.withStatus(channels)).map(row => row.status), ['verified', 'verified', 'verified']);
+  assert.doesNotMatch(JSON.stringify([...cache.records]), /(?:facebook|instagram|whatsapp)-fixture-token/);
+});
+
+test('an error or missing success marker in a provider envelope cannot verify an account', async () => {
+  const cache = cacheFixture();
+  const user = { open_id: 'private-provider-id', display_name: 'Unverified name' };
+  for (const error of [{ code: 'scope_not_authorized', message: 'private-provider-details' }, undefined]) {
+    const tiktok = openSocialConnections(cache, 'test', { CAFE_TIKTOK_ACCESS_TOKEN: 'fixture-only-token' },
+      async () => Response.json({ data: { user }, error }));
+    const result = await tiktok.verify('tiktok');
+    assert.equal(result.status, 'error');
+    assert.doesNotMatch(JSON.stringify(result), /private-provider|Unverified name|fixture-only-token/);
+  }
+  const facebook = openSocialConnections(cache, 'test', { CAFE_FACEBOOK_PAGE_ID: '101', CAFE_FACEBOOK_ACCESS_TOKEN: 'fixture-only-token' },
+    async () => Response.json({ id: '101', name: 'Unverified Page', error: { message: 'private-provider-details' } }));
+  const result = await facebook.verify('facebook');
+  assert.equal(result.status, 'error');
+  assert.doesNotMatch(JSON.stringify(result), /private-provider|Unverified Page/);
+});
+
+test('damaged or unreadable verification cache entries leave social channels and the dashboard available', async () => {
+  const cache = cacheFixture();
+  const config = { CAFE_TIKTOK_ACCESS_TOKEN: 'fixture-only-token' };
+  const request = async () => Response.json({ error: { code: 'ok' }, data: { user: { open_id: 'test-account', display_name: 'Cafe' } } });
+  const social = openSocialConnections(cache, 'test', config, request);
+  const channels = [{ id: 'tiktok', name: 'TikTok', status: 'pending' }, { id: 'facebook', name: 'Facebook', status: 'pending' }];
+  const summary = await social.verify('tiktok');
+  const [key] = cache.records.keys();
+  cache.records.set(key, '{bad json');
+  assert.deepEqual(await social.withStatus(channels), [{ ...channels[0], status: 'ready_to_verify' }, channels[1]]);
+  cache.records.set(key, JSON.stringify({ ...summary, id: 'unexpected', name: 'unexpected', token: 'private-cache-value' }));
+  const status = await social.withStatus(channels);
+  assert.deepEqual(status[0], { ...channels[0], status: 'verified', account: 'Cafe', checkedAt: summary.checkedAt });
+  const unavailableCache = { ...cache, get: async () => { throw new Error('Optional status lookup failed'); } };
+  const unavailable = openSocialConnections(unavailableCache, 'test', config, request);
+  assert.deepEqual(await unavailable.withStatus(channels), [{ ...channels[0], status: 'ready_to_verify' }, channels[1]]);
 });
