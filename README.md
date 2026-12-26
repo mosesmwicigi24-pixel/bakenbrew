@@ -42,6 +42,8 @@ Managers can open **Daily sales** to reconcile a date range in Nairobi time. The
 
 ## Staff access
 
+On the café VPS, `sudo python3 deploy/setup-manager.py <username> '<display name>'` creates and verifies the first named manager over the Hub's HTTPS interface. The terminal prompts privately for the new password.
+
 Use the bootstrap password with the username field empty to open **Team access** and create the initial named manager. After verifying that manager's sign-in, you can remove the bootstrap password from the deployment environment and restart the app.
 
 - **Manager** can manage staff, prices, stock, pickup settings, refunds, and approvals.
