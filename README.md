@@ -11,6 +11,7 @@ Cafe Management runs the **Bake and Brew Caffee** storefront, **Bake and Brew Hu
 The default bind address is loopback. PostgreSQL is the source of record for menus, orders, payments, stock, shifts, handoffs, and drafts. Redis stores staff sessions and request rate limits. Both services use dedicated volumes and accept connections from the Compose network. `/healthz` checks both services.
 
 See the [roadmap](ROADMAP.md) for the build sequence and [five project rules](AGENTS.md) for how changes are evaluated and released.
+Use the [Hub hostname deployment guide](deploy/README.md) to serve the staff workspace at `cafehub.bethanyhouse.co.ke`.
 
 For an HTTPS deployment, serve the site, hub, and API on the same browser origin through a reverse proxy that preserves the original `Host` header. Set `SECURE_COOKIES=1` for HTTPS staff sessions. For a Node.js 24 run outside Compose, run `npm ci` and start with `npm start` with `DATABASE_URL`, `REDIS_URL`, and `STAFF_PASSWORD` in the environment. Node defaults to port 3000.
 
