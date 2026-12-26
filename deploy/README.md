@@ -2,6 +2,18 @@
 
 `cafehub.bethanyhouse.co.ke` is the staff origin. Its root redirects to `/hub`. Nginx serves the Hub pages and their assets and forwards `/api/staff/` to the café app on loopback. The storefront, public ordering, payment return, and provider webhooks have no route on this host. The Hub hides its Café website links on this hostname.
 
+## Optional bootstrap command
+
+Run this from the trusted Cafe Management checkout **inside the authenticated VPS shell** on the confirmed address `72.60.187.67`.
+
+```sh
+sudo bash deploy/bootstrap-cafehub.sh --apply
+```
+
+On a first Certbot registration, pass your chosen contact address after `--apply`. Run `--check` for a read-only preflight. Run `--http-only` to start the dedicated café stack and enable the local ACME challenge while the A record propagates, then rerun `--apply` to issue the certificate. Certificate issuance requires the exact A record and no unverified AAAA record.
+
+The bootstrap creates the café `.env` with new credentials and mode `0600` when the file is missing. An existing `.env` must already use the private binding and Secure cookies below. It checks for conflicting ports, Docker project ownership, site paths, and certificate lineages. It preserves the working HTTP challenge stage if certificate issuance or TLS setup fails. Use the manual steps below if your existing server layout differs.
+
 ## Check the VPS before installation
 
 - In the authoritative `bethanyhouse.co.ke` DNS zone, add an A record named `cafehub` pointing to the confirmed Café VPS address. Use a 300-second TTL if the DNS editor permits it.
