@@ -15,6 +15,7 @@ const { openPaystack } = require('./paystack.js');
 const { openHostedPayments } = require('./payment-ledger.js');
 const { openHostedCheckout } = require('./hosted-checkout.js');
 const { openDraftCalendar } = require('./draft-calendar.js');
+const { openSocialInbox } = require('./social-inbox.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -47,6 +48,9 @@ const assets = {
   '/hub/staff': ['staff.html', 'text/html; charset=utf-8'],
   '/staff.css': ['staff.css', 'text/css; charset=utf-8'],
   '/staff.js': ['staff.js', 'text/javascript; charset=utf-8'],
+  '/hub/inbox': ['inbox.html', 'text/html; charset=utf-8'],
+  '/inbox.css': ['inbox.css', 'text/css; charset=utf-8'],
+  '/inbox.js': ['inbox.js', 'text/javascript; charset=utf-8'],
   '/payment/return': ['payment-return.html', 'text/html; charset=utf-8'],
   '/payment-return.js': ['payment-return.js', 'text/javascript; charset=utf-8'],
   '/site.css': ['site.css', 'text/css; charset=utf-8'],
@@ -111,9 +115,9 @@ async function readBytes(request, maxSize) {
   return Buffer.concat(chunks);
 }
 
-async function body(request) {
+async function body(request, limit = 24 * 1024) {
   requireInput(/^application\/json(?:\s*;|$)/i.test(request.headers['content-type'] ?? ''), 'Send a JSON request.', 415);
-  const bytes = await readBytes(request, 24 * 1024);
+  const bytes = await readBytes(request, limit);
   let data;
   try {
     data = JSON.parse(bytes.toString('utf8'));
@@ -200,8 +204,8 @@ async function loggedInAccount(cache, accounts, token) {
   return account?.enabled && account.credentialRevision === session.revision ? account : null;
 }
 
-async function route(request, response, { cafe, cache, settings, social, accounts, checkout, calendar }) {
-  const { pathname } = new URL(request.url, 'http://localhost');
+async function route(request, response, { cafe, cache, settings, social, accounts, checkout, calendar, inbox }) {
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   const method = request.method;
   if (method === 'GET' || method === 'HEAD') {
     if (pathname === '/healthz') {
@@ -211,6 +215,21 @@ async function route(request, response, { cafe, cache, settings, social, account
       return json(response, ok ? 200 : 503, { ok });
     }
     if (Object.hasOwn(assets, pathname)) return staticAsset(request, response, assets[pathname]);
+  }
+
+  if (pathname === '/api/social/meta/webhook') {
+    if (method === 'GET') {
+      const challenge = inbox.metaChallenge(searchParams);
+      response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      return response.end(challenge);
+    }
+    if (method === 'POST') {
+      const bytes = await readBytes(request, 256 * 1024);
+      return json(response, 200, await inbox.ingestMeta(bytes, request.headers['x-hub-signature-256']));
+    }
+  }
+  if (method === 'POST' && pathname === '/api/social/tiktok/inbound') {
+    return json(response, 200, await inbox.ingestTikTok(await body(request, 12 * 1024), request.headers.authorization));
   }
 
   if (method === 'POST' && pathname === '/api/payments/paystack/webhook') {
@@ -272,14 +291,14 @@ async function route(request, response, { cafe, cache, settings, social, account
     const account = await loggedInAccount(cache, accounts, token);
     requireInput(account, 'Sign in to Bake and Brew Hub.', 401);
     return actor.run(account.username, () => routeStaff(request, response, pathname, {
-      cafe, cache, settings, social, accounts, account, token, calendar,
+      cafe, cache, settings, social, accounts, account, token, calendar, inbox,
     }));
   }
 
   throw new UserError(404, 'Page not found.');
 }
 
-async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token, calendar }) {
+async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token, calendar, inbox }) {
   const method = request.method;
   if (method === 'POST' && pathname === '/api/staff/logout') {
     await cache.del(sessionKey(token));
@@ -325,7 +344,22 @@ async function routeStaff(request, response, pathname, { cafe, cache, settings, 
     authorize(account, 'catalog:manage');
     return json(response, 201, { ingredient: await cafe.saveIngredient(null, await body(request)) });
   }
+  if (method === 'GET' && pathname === '/api/staff/social-inbox') {
+    authorize(account, 'social:manage');
+    return json(response, 200, { messages: await inbox.list() });
+  }
   if (method === 'POST') {
+    const suggestion = pathname.match(/^\/api\/staff\/social-inbox\/(\d+)\/suggestion$/);
+    if (suggestion) {
+      authorize(account, 'social:manage');
+      await rateLimit(cache, request, 'inbox-suggestion', 25);
+      const message = await inbox.get(suggestion[1]);
+      if (message.text.length > 600) return json(response, 200, {
+        reply: 'Review the full message and reply personally.', handoff: true,
+      });
+      const { reply, handoff } = await cafe.hazel({ message: message.text }, await settings.get(), { recordHandoff: false });
+      return json(response, 200, { reply, handoff });
+    }
     const verification = pathname.match(/^\/api\/staff\/integrations\/([a-z]+)\/verify$/);
     if (verification) {
       authorize(account, 'social:manage');
@@ -356,6 +390,12 @@ async function routeStaff(request, response, pathname, { cafe, cache, settings, 
     }
   }
   if (method === 'PATCH') {
+    const review = pathname.match(/^\/api\/staff\/social-inbox\/(\d+)$/);
+    if (review) {
+      authorize(account, 'social:manage');
+      requireInput((await body(request)).status === 'reviewed', 'Choose the reviewed status.');
+      return json(response, 200, { message: await inbox.markReviewed(review[1], account.username) });
+    }
     const user = pathname.match(/^\/api\/staff\/users\/([a-zA-Z0-9._-]+)$/);
     if (user) {
       authorize(account, 'staff:manage');
@@ -398,12 +438,14 @@ async function start() {
   let accounts;
   let checkout;
   let calendar;
+  let inbox;
   try {
     await cache.connect();
     settings = await openCafeSettings(pool);
     cafe = await openDomain(pool, { currentActor: () => actor.getStore() ?? 'system' });
     accounts = await openStaffAccounts(pool);
     calendar = await openDraftCalendar(pool);
+    inbox = await openSocialInbox(pool);
     const secretKey = process.env.CAFE_PAYSTACK_TEST_SECRET_KEY;
     const callbackUrl = process.env.CAFE_PAYSTACK_CALLBACK_URL;
     if (secretKey || callbackUrl) {
@@ -420,7 +462,7 @@ async function start() {
   }
 
   const social = openSocialConnections(cache, redisPrefix);
-  const services = { cafe, cache, settings, social, accounts, checkout, calendar };
+  const services = { cafe, cache, settings, social, accounts, checkout, calendar, inbox };
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     standardHeaders(response);
     try {

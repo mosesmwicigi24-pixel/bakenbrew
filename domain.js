@@ -646,12 +646,17 @@ async function openDomain(pool, { currentActor = () => 'system' } = {}) {
     };
   }
 
-  async function hazel(body, settings) {
+  async function hazel(body, settings, { recordHandoff = true } = {}) {
     const message = textField(body.message, 600, 'Enter a message of up to 600 characters.');
     const query = message.toLowerCase();
     const ingredientQuestion = query.replaceAll('oat milk', '');
     const isAllergen = /allerg|coeliac|celiac|gluten|nut.free|dairy.free|cross.contamina|lactose|vegan|\b(dairy|peanuts?|nuts?|eggs?|wheat|milk|ingredients)\b/i.test(ingredientQuestion);
     if (isAllergen || /refund|complain|charged|wrong order|feel sick|speak (to|with) (a |someone|staff)|\b(human|manager|staff|status|tracking)\b|where('s| is) my order|\bmissing\b|bulk order|catering/i.test(query)) {
+      if (!recordHandoff) return {
+        reply: isAllergen ? 'Verify the ingredients and cross-contact information before replying.' :
+          'Review this request and reply personally.',
+        items: [], handoff: true,
+      };
       const caseCode = codeFor('HZ');
       await pool.query('INSERT INTO handoffs (code, message) VALUES ($1, $2)', [caseCode, message]);
       const reply = isAllergen

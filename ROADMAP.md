@@ -31,7 +31,7 @@ The public pilot supports menu browsing, pickup and tracking, store settings, an
 
 ## 4. Provider connections
 
-Account checks and an internal social calendar are available. Paystack test checkout is implemented and disabled by default. The real accounts and provider permissions are still needed for live operation.
+Account checks, an internal social calendar, and a shared inbound inbox with Hazel reply drafts are available. Paystack test checkout is implemented and disabled by default. Connecting the real accounts, confirming provider permissions, and enabling production payments and outbound messages remain launch work.
 
 - Verify each café-owned account and its permissions for Instagram, Facebook with Messenger, WhatsApp Business, and TikTok.
 - Use one draft and approvals workflow. Support per-channel publishing, inbox traffic, and attribution where the approved account and provider API allow it.

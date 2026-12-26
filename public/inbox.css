@@ -1,0 +1,74 @@
+.inbox-frame { width: min(100% - 2rem, 70rem); }
+.inbox-heading { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .9rem; }
+.inbox-heading p { margin-top: .55rem; }
+.inbox-layout { display: grid; grid-template-columns: minmax(12.75rem, .75fr) minmax(0, 2.25fr); align-items: start; gap: clamp(.8rem, 2vw, 1.35rem); }
+.inbox-channels { padding: 1rem; }
+.inbox-channels h2, .inbox-toolbar h2 { font-size: 1.52rem; }
+.channel-filters { display: grid; gap: .35rem; }
+.channel-filter {
+  display: flex;
+  min-height: 2.65rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: .45rem;
+  padding: .55rem .55rem .55rem .65rem;
+  border: 1px solid transparent;
+  border-radius: .42rem;
+  background: transparent;
+  color: #2c382e;
+  cursor: pointer;
+  font-size: .85rem;
+  font-weight: 650;
+  text-align: left;
+}
+.channel-filter:hover { background: #f0f1eb; }
+.channel-filter[aria-pressed="true"] { border-color: #cad5c7; background: #e9efe5; color: var(--green); }
+.channel-count, .message-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  min-width: 1.38rem;
+  justify-content: center;
+  padding: .1rem .4rem;
+  border-radius: 1rem;
+  background: #eeeee7;
+  color: #48554a;
+  font-size: .74rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.channel-count.has-new, .message-status.is-new { background: #f4e8d1; color: #69491f; }
+.inbox-note { padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.inbox-messages { min-width: 0; }
+.inbox-toolbar { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: .6rem 1rem; margin: .1rem 0 .85rem; }
+.inbox-count { margin-top: .2rem; font-size: .8rem; }
+.status-filters { display: inline-flex; gap: .2rem; padding: .2rem; border: 1px solid var(--line); border-radius: .5rem; background: #efeee6; }
+.status-filters button { min-height: 2.2rem; padding: .25rem .6rem; border: 0; border-radius: .35rem; background: transparent; color: var(--muted); cursor: pointer; font-size: .81rem; font-weight: 650; }
+.status-filters button[aria-pressed="true"] { background: var(--card); color: var(--green); box-shadow: 0 1px 2px #24342c24; }
+.message-list { display: grid; gap: .6rem; }
+.inbox-message { gap: .75rem; padding: clamp(.9rem, 2vw, 1.3rem); min-width: 0; }
+.message-header, .message-footer { display: flex; justify-content: space-between; align-items: start; gap: .55rem 1rem; }
+.message-header > div { min-width: 0; }
+.message-channel { color: var(--muted); font-size: .76rem; font-weight: 650; }
+.message-sender { margin: .15rem 0 0; color: #222b24; font-size: .95rem; overflow-wrap: anywhere; }
+.message-status { padding: .25rem .55rem; }
+.message-text, .suggestion-text { color: #222b24; font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
+.message-suggestion { display: grid; justify-items: start; gap: .4rem; padding: .78rem .9rem; background: #edf1e8; border: 1px solid #d7dfd1; border-radius: .42rem; }
+.message-suggestion h4 { margin: 0; color: var(--green); font-size: .92rem; }
+.suggestion-note { font-size: .82rem; }
+.message-footer { flex-wrap: wrap; align-items: center; padding-top: .58rem; border-top: 1px solid var(--line); }
+.message-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.message-actions .button:hover:not(:disabled), .message-suggestion .button:hover:not(:disabled) { border-color: #9ba99b; }
+.message-time { color: var(--muted); font-size: .76rem; }
+.inbox-error { margin-bottom: .8rem; }
+.inbox-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .inbox-layout { grid-template-columns: minmax(0, 1fr); }
+  .channel-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 390px) {
+  .inbox-heading { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .channel-filter { padding-inline: .4rem; }
+}

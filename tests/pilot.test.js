@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
-const { randomBytes } = require('node:crypto');
+const { createHmac, randomBytes } = require('node:crypto');
 const { once } = require('node:events');
 const { createServer } = require('node:net');
 const { resolve } = require('node:path');
@@ -11,6 +11,64 @@ const { createClient } = require('redis');
 
 const project = resolve(__dirname, '..');
 const password = 'pilot-staff-test-password-2026';
+
+test('signed social deliveries populate one private manager inbox and Hazel drafts stay internal', async t => {
+  const appSecret = 'fixture-only-meta-app-secret';
+  const metaToken = 'fixture-meta-verification';
+  const relayToken = 'fixture-tiktok-relay';
+  const start = await startFixture(t);
+  const base = await start({
+    CAFE_META_APP_SECRET: appSecret, CAFE_META_WEBHOOK_TOKEN: metaToken,
+    CAFE_FACEBOOK_PAGE_ID: '19482', CAFE_TIKTOK_RELAY_TOKEN: relayToken,
+  });
+  const challenge = await fetch(base + '/api/social/meta/webhook?' + new URLSearchParams({
+    'hub.mode': 'subscribe', 'hub.verify_token': metaToken, 'hub.challenge': '9876',
+  }));
+  assert.equal(challenge.status, 200);
+  assert.equal(await challenge.text(), '9876');
+
+  const payload = JSON.stringify({ object: 'page', entry: [{ id: '19482', messaging: [{
+    sender: { id: 'fixture-messenger-contact' }, recipient: { id: '19482' },
+    message: { mid: 'mid.fixture', text: 'Do you have a flat white?' },
+  }] }] });
+  const deliver = signature => fetch(base + '/api/social/meta/webhook', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Signature-256': signature }, body: payload,
+  });
+  assert.equal((await deliver('sha256=' + '0'.repeat(64))).status, 403);
+  const signature = 'sha256=' + createHmac('sha256', appSecret).update(payload).digest('hex');
+  assert.equal((await (await deliver(signature)).json()).accepted, 1);
+  assert.equal((await (await deliver(signature)).json()).duplicates, 1);
+  const relay = await fetch(base + '/api/social/tiktok/inbound', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + relayToken },
+    body: JSON.stringify({ eventId: 'relay-event-1', senderId: 'fixture-tiktok-contact', text: 'Does the cake contain nuts?' }),
+  });
+  assert.equal(relay.status, 200);
+  assert.equal((await relay.json()).accepted, 1);
+
+  const path = base + '/api/staff/social-inbox';
+  assert.equal((await fetch(path)).status, 401);
+  const login = await fetch(base + '/api/staff/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
+  });
+  const headers = { Cookie: login.headers.get('set-cookie').split(';')[0] };
+  const { messages } = await (await fetch(path, { headers })).json();
+  assert.equal(messages.length, 2);
+  assert.doesNotMatch(JSON.stringify(messages), /fixture-(messenger|tiktok)-contact/);
+  const coffee = messages.find(message => message.channel === 'facebook');
+  const alert = messages.find(message => message.channel === 'tiktok');
+  const suggest = id => fetch(path + '/' + id + '/suggestion', { method: 'POST', headers });
+  const coffeeReply = await suggest(coffee.id);
+  assert.equal(coffeeReply.status, 200);
+  assert.match((await coffeeReply.json()).reply, /Flat White is KES 350\.00/);
+  const allergenReply = await suggest(alert.id);
+  assert.equal(allergenReply.status, 200);
+  assert.equal((await allergenReply.json()).handoff, true);
+  const dashboard = await (await fetch(base + '/api/staff/dashboard', { headers })).json();
+  assert.equal(dashboard.handoffs.length, 0);
+  const reviewed = await fetch(path + '/' + coffee.id, { method: 'PATCH',
+    headers: { ...headers, 'Content-Type': 'application/json' }, body: '{"status":"reviewed"}' });
+  assert.equal((await reviewed.json()).message.status, 'reviewed');
+});
 
 test('named staff access restricts data and actions and revoked sessions lose access', async t => {
   const startPilot = await startFixture(t);
@@ -170,10 +228,11 @@ async function startFixture(t) {
   const databaseUrl = new URL(DATABASE_URL);
   const options = [databaseUrl.searchParams.get('options'), `-c search_path=${schema}`].filter(Boolean);
   databaseUrl.searchParams.set('options', options.join(' '));
-  return () => startPilot(workers, {
+  return (featureEnvironment = {}) => startPilot(workers, {
     DATABASE_URL: databaseUrl.href,
     REDIS_URL,
     REDIS_KEY_PREFIX: keyPrefix,
+    ...featureEnvironment,
   });
 }
 
@@ -197,7 +256,6 @@ async function startPilot(workers, connections) {
     cwd: project,
     env: {
       ...process.env,
-      ...connections,
       HOST: '127.0.0.1',
       PORT: String(port),
       SECURE_COOKIES: '0',
@@ -208,6 +266,10 @@ async function startPilot(workers, connections) {
       CAFE_PAYSTACK_TEST_SECRET_KEY: '',
       CAFE_PAYSTACK_CALLBACK_URL: '',
       CAFE_PAYSTACK_WEBHOOK_SIGNING_SECRET: '',
+      CAFE_META_APP_SECRET: '',
+      CAFE_META_WEBHOOK_TOKEN: '',
+      CAFE_TIKTOK_RELAY_TOKEN: '',
+      ...connections,
       STAFF_PASSWORD: password,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
