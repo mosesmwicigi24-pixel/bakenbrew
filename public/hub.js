@@ -1,5 +1,9 @@
 'use strict';
 
+if (window.location.hostname === 'cafehub.bethanyhouse.co.ke') {
+  for (const link of document.querySelectorAll('[data-storefront-link]')) link.hidden = true;
+}
+
 const byId = (id) => document.getElementById(id);
 const roleViews = {
   manager: ['overview', 'counter', 'menu', 'hazel', 'social'],
