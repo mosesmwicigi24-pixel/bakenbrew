@@ -1,0 +1,17 @@
+.staff-management, .account-list, .account-list-section { display: grid; gap: 1rem; }
+.account-form { display: grid; gap: .75rem; }
+.account-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.account-form .actions { margin: 0; }
+.account-form select {
+  width: 100%; min-height: 2.65rem; padding: .63rem .7rem; border: 1px solid #b6b9ad;
+  border-radius: .4rem; background: #fff; color: #222b24; font: 400 1rem system-ui, sans-serif;
+}
+.account-form details { border-top: 1px solid var(--line); padding-top: .6rem; }
+.account-form details summary { cursor: pointer; color: var(--green); font-size: .9rem; font-weight: 650; }
+.account-form details label { margin-top: .55rem; }
+.account-form details p { margin-top: .35rem; font-size: .83rem; }
+.staff-account h3 { overflow-wrap: anywhere; margin: 0; font-size: 1rem; }
+
+@media (max-width: 35rem) {
+  .account-fields { grid-template-columns: minmax(0, 1fr); }
+}

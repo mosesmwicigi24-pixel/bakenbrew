@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#24342c">
+  <title>Staff Accounts | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="stylesheet" href="/staff.css">
+  <script defer src="/staff.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <a class="brand" href="/hub">Bake and Brew <small>STAFF HUB</small></a>
+      <a class="back-link" href="/hub"><span aria-hidden="true">←</span> Back to hub</a>
+    </div>
+  </header>
+  <main class="frame" id="main" tabindex="-1">
+    <div class="page-heading">
+      <h1>Staff accounts</h1>
+      <p class="muted">Give each team member their own sign-in and manage access to the hub.</p>
+    </div>
+
+    <p id="loading" class="notice" role="status">Loading staff accounts…</p>
+    <section id="access-panel" class="notice" aria-labelledby="access-title" hidden>
+      <h2 id="access-title" tabindex="-1">Staff sign-in required</h2>
+      <p class="muted" id="access-message"></p>
+      <a class="button primary" href="/hub">Go to staff hub</a>
+    </section>
+    <section id="load-error" class="notice" aria-label="Staff accounts unavailable" hidden>
+      <p id="load-message" role="alert"></p>
+      <button class="button secondary" id="retry" type="button">Try again</button>
+    </section>
+
+    <div id="management" class="staff-management" hidden>
+      <section class="card" aria-labelledby="create-title">
+        <h2 id="create-title">Create a staff account</h2>
+        <form id="create-form" class="account-form">
+          <fieldset class="account-fields">
+            <label class="field">Username<input name="username" required minlength="3" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+            <label class="field">Display name<input name="displayName" required maxlength="80" autocomplete="off"></label>
+            <label class="field">Role
+              <select name="role">
+                <option value="barista">Barista</option>
+                <option value="cashier">Cashier</option>
+                <option value="manager">Manager</option>
+              </select>
+            </label>
+            <label class="field">Initial password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password" aria-describedby="password-help"></label>
+          </fieldset>
+          <p class="muted field-hint" id="password-help">Use at least 12 characters for the initial password.</p>
+          <div class="actions">
+            <button class="button primary" type="submit">Create account</button>
+            <p class="feedback" role="status" hidden></p>
+            <p class="feedback error" role="alert" hidden></p>
+          </div>
+        </form>
+      </section>
+
+      <section class="account-list-section" aria-labelledby="accounts-title">
+        <h2 id="accounts-title">Team access</h2>
+        <p id="empty" class="notice muted" hidden>No staff accounts have been created yet.</p>
+        <div id="accounts" class="account-list"></div>
+      </section>
+    </div>
+
+    <template id="account-template">
+      <article class="card staff-account">
+        <h3 data-account-title></h3>
+        <form class="account-form">
+          <fieldset>
+            <div class="account-fields">
+              <label class="field">Display name<input name="displayName" required maxlength="80" autocomplete="off"></label>
+              <label class="field">Role
+                <select name="role">
+                  <option value="barista">Barista</option>
+                  <option value="cashier">Cashier</option>
+                  <option value="manager">Manager</option>
+                </select>
+              </label>
+            </div>
+            <label class="checkbox">
+              <input name="enabled" type="checkbox">
+              <span>Account enabled</span>
+            </label>
+            <details>
+              <summary>Reset password</summary>
+              <label class="field">New password<input name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password"></label>
+              <p class="muted">A password reset signs this staff member out.</p>
+            </details>
+          </fieldset>
+          <div class="actions">
+            <button class="button primary" type="submit">Save account</button>
+            <p class="feedback" role="status" hidden></p>
+            <p class="feedback error" role="alert" hidden></p>
+          </div>
+        </form>
+      </article>
+    </template>
+  </main>
+</body>
+</html>

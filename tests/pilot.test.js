@@ -12,6 +12,73 @@ const { createClient } = require('redis');
 const project = resolve(__dirname, '..');
 const password = 'pilot-staff-test-password-2026';
 
+test('named staff access restricts data and actions and revoked sessions lose access', async t => {
+  const startPilot = await startFixture(t);
+  const base = await startPilot();
+  async function api(path, { method = 'GET', data, cookie, key } = {}) {
+    const headers = {};
+    if (data) headers['Content-Type'] = 'application/json';
+    if (cookie) headers.Cookie = cookie;
+    if (key) headers['Idempotency-Key'] = key;
+    const response = await fetch(base + path, { method, headers, body: data && JSON.stringify(data) });
+    return {
+      status: response.status, data: await response.json(),
+      cookie: response.headers.get('set-cookie')?.split(';')[0],
+    };
+  }
+
+  const manager = (await api('/api/staff/login', { method: 'POST', data: { password } })).cookie;
+  assert.ok(manager);
+  const personalPassword = 'named-staff-fixture-password';
+  for (const [username, role] of [['floor.manager', 'manager'], ['takeaway', 'cashier'], ['barista', 'barista']]) {
+    const added = await api('/api/staff/users', { method: 'POST', cookie: manager,
+      data: { username, displayName: username, role, password: personalPassword } });
+    assert.equal(added.status, 201);
+    assert.deepEqual(Object.keys(added.data.user).sort(), ['credentialRevision', 'displayName', 'enabled', 'role', 'username']);
+  }
+  const lockout = await api('/api/staff/users/floor.manager', {
+    method: 'PATCH', cookie: manager, data: { enabled: false },
+  });
+  assert.equal(lockout.status, 409);
+
+  const cashier = (await api('/api/staff/login', {
+    method: 'POST', data: { username: 'takeaway', password: personalPassword },
+  })).cookie;
+  const barista = (await api('/api/staff/login', {
+    method: 'POST', data: { username: 'barista', password: personalPassword },
+  })).cookie;
+  assert.ok(cashier && barista);
+  assert.equal((await api('/api/staff/users', { cookie: cashier })).status, 403);
+  assert.equal((await api('/api/staff/settings', { cookie: barista })).status, 403);
+  assert.equal((await api('/api/staff/shift', { method: 'POST', cookie: barista, data: { action: 'open', amount: 0 } })).status, 403);
+
+  const order = await api('/api/staff/orders', { method: 'POST', cookie: cashier, key: 'cashier-test-order',
+    data: { name: 'Dine-in Guest', service: 'dine_in', items: [{ id: 'flat-white', quantity: 1, modifiers: ['oat-milk'] }] } });
+  assert.equal(order.status, 201);
+  const reference = order.data.order.code;
+  assert.equal(order.data.order.total, 40000);
+  const queue = (await api('/api/staff/dashboard', { cookie: barista })).data;
+  assert.deepEqual(queue.staff.permissions, ['order:prepare', 'order:ready']);
+  assert.deepEqual(queue.metrics, {});
+  assert.equal(queue.orders[0].total, undefined);
+  assert.equal(queue.orders[0].name, undefined);
+  assert.equal(queue.orders[0].items[0].modifiers[0].price, undefined);
+  assert.equal((await api('/api/staff/orders/' + reference, {
+    method: 'PATCH', cookie: barista, data: { action: 'collect' },
+  })).status, 403);
+  const prepared = await api('/api/staff/orders/' + reference, {
+    method: 'PATCH', cookie: barista, data: { action: 'prepare' },
+  });
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.data.order.status, 'preparing');
+  assert.equal(prepared.data.order.total, undefined);
+  const rescope = await api('/api/staff/users/barista', {
+    method: 'PATCH', cookie: manager, data: { role: 'cashier' },
+  });
+  assert.equal(rescope.status, 200);
+  assert.equal((await api('/api/staff/dashboard', { cookie: barista })).status, 401);
+});
+
 test('pickup settings close new website orders while preserving successful checkout replays', async t => {
   const startPilot = await startFixture(t);
   const baseUrl = await startPilot();

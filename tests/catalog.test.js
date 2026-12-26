@@ -28,7 +28,7 @@ async function catalogFixture(t) {
   await admin.query(`CREATE SCHEMA "${schema}"`);
   schemaCreated = true;
   await openCafeSettings(pools[0]);
-  const [domain, other] = await Promise.all(pools.map(openDomain));
+  const [domain, other] = await Promise.all(pools.map(pool => openDomain(pool)));
   return { domain, other, pool: pools[0] };
 }
 

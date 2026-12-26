@@ -51,7 +51,8 @@ h3 { font-size: 1rem; line-height: 1.25; }
 .sidebar-link span { color: #ddbe98; }
 .workspace { min-width: 0; padding: 0 clamp(18px, 3.5vw, 58px); width: 100%; max-width: 1550px; margin-inline: auto; }
 .topline { min-height: 71px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: .67rem; font-weight: 720; letter-spacing: .13em; }
-.topline-right { display: inline-flex; align-items: center; gap: 12px; }
+.topline-right { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.staff-identity { min-width: 0; color: var(--ink); font-size: .78rem; font-weight: 650; letter-spacing: 0; overflow-wrap: anywhere; }
 .pilot { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 999px; background: #f3ebd9; color: #584b31; font-size: .71rem; font-weight: 650; letter-spacing: 0; white-space: nowrap; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #9e7048; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin: 36px 0 24px; }
@@ -82,6 +83,7 @@ h3 { font-size: 1rem; line-height: 1.25; }
 .channel-sales dt, .channel-sales dd { margin: 0; color: #4e4d40; font-size: .77rem; }
 .channel-sales dd { font-weight: 640; }
 .overview-grid, .counter-grid, .social-grid { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(255px, .9fr); gap: 16px; align-items: start; }
+.overview-grid.queue-only { grid-template-columns: minmax(0, 1fr); }
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .panel-heading { display: flex; justify-content: space-between; align-items: start; gap: 13px; padding: 17px 18px 14px; }
 .panel-heading p { margin-top: 4px; font-size: .82rem; }
@@ -197,7 +199,7 @@ legend { padding-inline: 4px; color: var(--muted); font-size: .77rem; }
   .nav a { min-height: 37px; padding: 6px 8px; }
   .sidebar-foot { display: flex; gap: 3px; margin: 0; padding: 0; border: 0; align-items: center; }
   .sidebar-link { min-height: 33px; padding: 4px 6px; gap: 4px; white-space: nowrap; font-size: .76rem; }
-  .topline { min-height: 54px; }
+  .topline { min-height: 54px; padding-block: 8px; }
   .page-heading { margin-top: 24px; }
 }
 @media (max-width: 590px) {
