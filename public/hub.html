@@ -35,6 +35,7 @@
         <a href="#menu" data-view="menu"><span class="nav-icon" aria-hidden="true">▤</span>Menu &amp; stock</a>
         <a href="#hazel" data-view="hazel"><span class="nav-icon" aria-hidden="true">✦</span>Hazel handoffs</a>
         <a href="#social" data-view="social"><span class="nav-icon" aria-hidden="true">◎</span>Social drafts</a>
+        <a href="/hub/settings"><span class="nav-icon" aria-hidden="true">⚙</span>Café settings</a>
       </nav>
       <div class="sidebar-foot">
         <a href="/" class="sidebar-link">Café website <span aria-hidden="true">↗</span></a>
@@ -83,8 +84,29 @@
         </div>
       </section>
       <section id="menu-view" data-section="menu" aria-labelledby="menu-title" hidden>
-        <div class="page-heading"><div><h1 id="menu-title">Menu &amp; stock</h1><p class="muted">Manage menu availability and track stock at the café.</p></div></div>
-        <section class="panel" aria-label="Manage menu availability"><div id="menu-list" class="menu-list"></div></section>
+        <div class="page-heading"><div><h1 id="menu-title">Menu &amp; stock</h1><p class="muted">Manage the café catalogue, finished stock, and ingredients.</p></div></div>
+        <div class="inventory-panels">
+          <section class="panel" aria-labelledby="catalogue-title">
+            <div class="panel-heading">
+              <div><h2 id="catalogue-title">Menu catalogue</h2><p class="muted">Adjust prices, availability, and finished-item counts.</p></div>
+              <button class="button primary" id="new-menu-item" type="button">Add menu item</button>
+            </div>
+            <div id="menu-list" class="menu-list"></div>
+          </section>
+          <section class="panel" aria-labelledby="ingredients-title">
+            <div class="panel-heading">
+              <div><h2 id="ingredients-title">Ingredient stock</h2><p class="muted">Receive supplies, record counts, and log waste.</p></div>
+              <button class="button primary" id="new-ingredient" type="button">Add ingredient</button>
+            </div>
+            <div id="ingredient-list" class="menu-list"></div>
+          </section>
+          <section class="panel" aria-labelledby="inventory-activity-title">
+            <div class="panel-heading">
+              <div><h2 id="inventory-activity-title">Recent inventory activity</h2><p class="muted">Stock movements, waste, and catalogue price changes.</p></div>
+            </div>
+            <div id="inventory-activity-list"></div>
+          </section>
+        </div>
       </section>
       <section id="hazel-view" data-section="hazel" aria-labelledby="hazel-title" hidden>
         <div class="page-heading"><div><h1 id="hazel-title">Hazel handoffs</h1><p class="muted">Review conversations the café assistant has passed to staff.</p></div><span id="handoff-count" class="badge"></span></div>
@@ -115,6 +137,74 @@
       <div class="dialog-actions"><button type="submit" class="button secondary" value="back">Go back</button><button type="submit" class="button primary" id="confirm-action" value="confirm"></button></div>
     </form>
   </dialog>
+  <dialog class="inventory-dialog" id="catalogue-dialog" aria-labelledby="catalogue-dialog-title">
+    <form id="catalogue-form">
+      <div class="dialog-heading">
+        <h2 id="catalogue-dialog-title"></h2>
+        <button type="button" class="icon-button" data-close-dialog aria-label="Close menu item">×</button>
+      </div>
+      <label class="field">Item name<input name="name" maxlength="100" required></label>
+      <label class="field">Description<textarea name="description" rows="3" maxlength="600" required></textarea></label>
+      <div class="form-columns">
+        <label class="field">Category<select name="category" required><option value="Coffee">Coffee</option><option value="Cakes">Cakes</option></select></label>
+        <label class="field">Price (KSh)<input name="price" type="number" min="0.01" max="100000" step="0.01" inputmode="decimal" required></label>
+      </div>
+      <label class="field" id="catalogue-stock-field">Opening finished stock<input name="stock" type="number" min="0" max="100000" step="1" inputmode="numeric" value="0"></label>
+      <label class="field" id="catalogue-price-reason-field" hidden>Price change reason <input name="priceReason" maxlength="240" placeholder="Optional"></label>
+      <label class="field">Listed allergens<input name="allergens" maxlength="1638" aria-describedby="allergens-help"><span class="muted field-hint" id="allergens-help">Separate allergens with commas, for example Milk, Wheat, Egg.</span></label>
+      <label class="input-check"><input name="available" type="checkbox" checked> Enabled on the café menu</label>
+      <p class="form-error" id="catalogue-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit" id="catalogue-submit">Save menu item</button></div>
+    </form>
+  </dialog>
+  <dialog class="inventory-dialog" id="ingredient-dialog" aria-labelledby="ingredient-dialog-title">
+    <form id="ingredient-form">
+      <div class="dialog-heading">
+        <h2 id="ingredient-dialog-title">Add ingredient</h2>
+        <button type="button" class="icon-button" data-close-dialog aria-label="Close ingredient form">×</button>
+      </div>
+      <label class="field">Ingredient name<input name="name" maxlength="100" required></label>
+      <label class="field">Stock unit<select name="unit" required><option value="g">Grams (g)</option><option value="ml">Millilitres (ml)</option><option value="unit">Units (each)</option></select></label>
+      <label class="input-check"><input name="enabled" type="checkbox" checked> Available for recipes</label>
+      <p class="form-error" id="ingredient-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit" id="ingredient-submit">Add ingredient</button></div>
+    </form>
+  </dialog>
+  <dialog class="inventory-dialog" id="movement-dialog" aria-labelledby="movement-title">
+    <form id="movement-form">
+      <div class="dialog-heading">
+        <div><h2 id="movement-title"></h2><p class="muted" id="movement-detail"></p></div>
+        <button type="button" class="icon-button" data-close-dialog aria-label="Close stock movement">×</button>
+      </div>
+      <div class="form-columns">
+        <label class="field" id="movement-kind-field">Action<select name="kind"><option value="receipt">Receive stock</option><option value="count">Record count</option><option value="waste">Record waste</option></select></label>
+        <label class="field"><span id="movement-quantity-title">Quantity</span><input name="quantity" type="number" min="1" max="100000000" step="1" inputmode="numeric" required></label>
+      </div>
+      <label class="field"><span id="movement-reason-title">Reason or reference</span><textarea name="reason" rows="2" maxlength="240"></textarea></label>
+      <p class="form-error" id="movement-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit" id="movement-submit">Save movement</button></div>
+    </form>
+  </dialog>
+  <dialog class="inventory-dialog" id="recipe-dialog" aria-labelledby="recipe-title">
+    <form id="recipe-form">
+      <div class="dialog-heading">
+        <div><h2 id="recipe-title"></h2><p class="muted">Enter ingredient quantities needed for one finished item.</p></div>
+        <button type="button" class="icon-button" data-close-dialog aria-label="Close recipe editor">×</button>
+      </div>
+      <div id="recipe-ingredients" class="recipe-ingredients"></div>
+      <p class="form-error" id="recipe-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit" id="recipe-submit">Save recipe</button></div>
+    </form>
+  </dialog>
+  <dialog class="inventory-dialog" id="receipt-dialog" aria-labelledby="receipt-title">
+    <div class="dialog-heading">
+      <h2 id="receipt-title">Till receipt</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="Close receipt">×</button>
+    </div>
+    <div id="receipt-preview"></div>
+    <div class="dialog-actions receipt-actions"><button class="button secondary" type="button" data-close-dialog>Close</button><button class="button primary" id="print-receipt" type="button">Print receipt</button></div>
+  </dialog>
+  <div id="receipt-print" aria-hidden="true"></div>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>
 </html>

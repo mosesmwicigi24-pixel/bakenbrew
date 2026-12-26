@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#24342c">
+  <title>Café Settings | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/settings.css">
+  <script defer src="/settings.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <a class="brand" href="/hub">Bake and Brew <small>STAFF HUB</small></a>
+      <a class="back-link" href="/hub"><span aria-hidden="true">←</span> Back to hub</a>
+    </div>
+  </header>
+  <main class="frame" id="main" tabindex="-1">
+    <div class="page-heading">
+      <h1>Café settings</h1>
+      <p class="muted">Manage the opening hours, location, and pickup status shown on the café website.</p>
+    </div>
+
+    <p id="loading" class="notice" role="status">Loading café settings…</p>
+    <section id="signin-panel" class="notice" aria-labelledby="signin-title" hidden>
+      <h2 id="signin-title" tabindex="-1">Staff sign-in required</h2>
+      <p class="muted">Sign in to the hub to view or update café settings.</p>
+      <a class="button primary" href="/hub">Go to staff sign-in</a>
+    </section>
+    <section id="load-error" class="notice" aria-label="Settings unavailable" hidden>
+      <p id="load-message" role="alert"></p>
+      <button class="button secondary" id="retry" type="button">Try again</button>
+    </section>
+
+    <form id="settings-form" hidden>
+      <fieldset id="settings-fields">
+        <section class="card" aria-labelledby="profile-title">
+          <h2 id="profile-title">Opening hours and location</h2>
+          <label class="field" for="hours">Opening hours
+            <input id="hours" name="hours" required maxlength="120" placeholder="Daily · 8:00 am–6:00 pm">
+          </label>
+          <label class="field" for="address">Café address
+            <textarea id="address" name="address" required maxlength="200" rows="2"></textarea>
+          </label>
+        </section>
+
+        <section class="card" aria-labelledby="pickup-title">
+          <h2 id="pickup-title">Website pickup</h2>
+          <label class="checkbox" for="pickup-enabled">
+            <input id="pickup-enabled" name="pickupEnabled" type="checkbox" aria-describedby="pickup-help">
+            <span>Accept pickup orders from the website</span>
+          </label>
+          <p class="muted" id="pickup-help">Pause online ordering while your café is closed or the barista queue is full.</p>
+          <label class="field" for="pickup-message">Message when pickup is paused
+            <textarea id="pickup-message" name="pickupMessage" maxlength="240" rows="3" aria-describedby="message-help"></textarea>
+          </label>
+          <p class="muted field-hint" id="message-help">Leave this blank to use the standard closure message.</p>
+        </section>
+      </fieldset>
+      <div class="actions">
+        <button class="button primary" id="save" type="submit">Save settings</button>
+        <p id="saved" class="feedback" role="status" hidden></p>
+        <p id="save-error" class="feedback error" role="alert" hidden></p>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

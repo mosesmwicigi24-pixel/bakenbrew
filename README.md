@@ -10,6 +10,8 @@ Cafe Management runs the **Bake and Brew Caffee** storefront, **Bake and Brew Hu
 
 The default bind address is loopback. PostgreSQL is the source of record for menus, orders, payments, stock, shifts, handoffs, and drafts. Redis stores staff sessions and request rate limits. Both services use dedicated volumes and accept connections from the Compose network. `/healthz` checks both services.
 
+See the [roadmap](ROADMAP.md) for the build sequence and [five project rules](AGENTS.md) for how changes are evaluated and released.
+
 For an HTTPS deployment, serve the site, hub, and API on the same browser origin through a reverse proxy that preserves the original `Host` header. Set `SECURE_COOKIES=1` for HTTPS staff sessions. For a Node.js 24 run outside Compose, run `npm ci` and start with `npm start` with `DATABASE_URL`, `REDIS_URL`, and `STAFF_PASSWORD` in the environment. Node defaults to port 3000.
 
 Use `docker compose logs app db redis` for startup diagnostics and `docker compose down` to stop the project while retaining its volumes.
@@ -29,9 +31,24 @@ The launcher starts and removes dedicated test-only PostgreSQL and Redis contain
 2. Place a pickup order from the storefront or enter a counter order in the hub. The server takes menu prices and modifiers from its own catalog and assigns the order reference.
 3. Start preparing the order, mark it ready, collect cash, and complete it. Refunds and cancellations each have their own staff action.
 4. Review the hub totals and enter counted cash at shift close. Sales and average ticket cover completed orders over the lifetime of the pilot, with fully refunded orders excluded. Cash collections and refunds are separate totals. The till shows expected cash, counted cash, and their difference for the latest shift.
-5. Draft promotional copy for a channel and approve it from the hub. Instagram, Facebook Page with Messenger, WhatsApp Business, and TikTok are pending the café's account setup and provider permissions. Approval records the internal decision.
+5. Open **Menu & stock** to manage menu prices, record ingredient receipts and waste, and assign recipes. The order reserves the finished item and recipe ingredients together. A cancellation before preparation reverses the original reservation. Historical prices and recipe quantities stay attached to their original records.
+6. Open **Café settings** to update hours and address or pause website pickup while the counter stays open. Guests can still track existing orders.
+7. Draft promotional copy for a channel and approve it from the hub. Approval records the internal decision.
 
-Hazel uses menu-based rules in the pilot to recommend a drink or pairing. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection and uses a single manager credential. Stock tracks sellable-item quantities and staff adjustments. Ingredient recipes and depletion are future work. The café owner needs to approve actual menu prices, stock, allergen data, opening hours, and tax rules before launch. Live checkout providers, social account permissions, per-person staff identities, and deployment access also need configuration.
+Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection and uses a single manager credential. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, individual staff access, and the production deployment also need configuration.
+
+## Verify a café social account
+
+Set account credentials in the deployment environment using the variable names in `.env.example`. After restarting the app, open **Social drafts** in the hub and select **Verify account**.
+
+| Café account | Required for verification |
+| --- | --- |
+| Instagram | Graph account ID and a token authorized to read the profile |
+| Facebook Page with Messenger | Page ID and a token authorized to read the Page |
+| WhatsApp Business | Cloud API phone number ID and a token authorized to read the number |
+| TikTok | User access token with the `user.info.basic` permission |
+
+The check reads account identity. Publishing, messaging, and analytics each require their own supported API access and permissions. Keep provider credentials outside Git. Verification expires after one day or when the configured credentials change.
 
 ## Back up and restore
 

@@ -120,11 +120,22 @@ h3 { font-size: 1rem; line-height: 1.25; }
 .cart-item p { margin-top: 4px; }
 .ticket-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 18px 16px; padding: 11px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--green); font-weight: 650; }
 .ticket-total strong { font-family: Georgia, "Times New Roman", serif; font-size: 1.23rem; }
-.menu-list .empty, .handoffs .empty { margin-top: 18px; }
-.menu-row { display: grid; grid-template-columns: minmax(160px, 1.6fr) minmax(75px, .5fr) minmax(110px, .65fr) max-content; gap: 15px; align-items: center; padding: 13px 18px; border-bottom: 1px solid var(--line); }
-.menu-row:last-child { border-bottom: 0; }
-.menu-row .input-check, .modifier { display: flex; align-items: center; gap: 6px; font-size: .82rem; }
+.menu-list .empty, .handoffs .empty { margin-top: 10px; }
+.inventory-panels { display: grid; gap: 16px; }
+.inventory-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; padding: 15px 18px; border-top: 1px solid var(--line); }
+.inventory-row h3, .inventory-row .row-description, .activity-row p { overflow-wrap: anywhere; }
+.inventory-name { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
+.inventory-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.inventory-controls { display: grid; gap: 8px; justify-items: end; }
+.quick-stock { display: flex; flex-wrap: wrap; align-items: end; justify-content: flex-end; gap: 7px 10px; }
+.quick-stock .field { width: 110px; }
+.quick-stock .field input { min-height: 34px; padding: 4px 7px; }
+.quick-stock .input-check { min-height: 33px; }
+.input-check, .modifier { display: flex; align-items: center; gap: 6px; font-size: .82rem; }
 input[type="checkbox"] { accent-color: var(--green); width: 17px; height: 17px; }
+.activity-row { display: flex; gap: 8px 18px; align-items: start; justify-content: space-between; padding: 11px 18px; border-top: 1px solid var(--line); font-size: .84rem; }
+.activity-row time { flex-shrink: 0; color: var(--muted); font-size: .75rem; }
+.activity-row p + p { margin-top: 4px; }
 .handoff-row:first-child { border-top: 0; }
 .channel-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 17px; }
 .channel { display: flex; flex-direction: column; gap: 9px; padding: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; }
@@ -149,6 +160,22 @@ dialog form { display: grid; gap: 15px; }
 .dialog-heading, .dialog-actions { display: flex; gap: 10px; justify-content: space-between; align-items: start; }
 .dialog-heading p { margin-top: 5px; font-size: .85rem; }
 .dialog-actions { justify-content: flex-end; }
+.inventory-dialog { width: min(calc(100% - 34px), 535px); max-height: calc(100dvh - 34px); }
+.form-columns, .recipe-ingredients { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.form-columns:has(.field[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.field-hint { font-size: .75rem; font-weight: 450; }
+.recipe-ingredients:has(p:only-child) { grid-template-columns: 1fr; }
+.recipe-ingredients .field span { overflow-wrap: anywhere; }
+.recipe-ingredients .field small { font-size: .74rem; font-weight: 450; }
+.receipt-actions { margin-top: 16px; }
+.receipt-sheet { padding: 15px 0 0; font-size: .87rem; }
+.receipt-sheet h3 { margin-bottom: 5px; font-size: 1.14rem; }
+.receipt-sheet .row-description { margin-bottom: 13px; }
+.receipt-sheet table { width: 100%; margin-block: 5px 12px; border-collapse: collapse; }
+.receipt-sheet th, .receipt-sheet td { padding: 6px 2px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.receipt-sheet th + th, .receipt-sheet td + td { padding-left: 8px; text-align: right; white-space: nowrap; }
+.receipt-sheet tfoot { font-weight: 700; }
+#receipt-print { display: none; }
 .icon-button { background: transparent; border: 1px solid var(--line); color: var(--green); border-radius: 5px; width: 32px; height: 32px; font-size: 1.1rem; }
 fieldset { margin: 0; border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px 10px; }
 legend { padding-inline: 4px; color: var(--muted); font-size: .77rem; }
@@ -179,9 +206,10 @@ legend { padding-inline: 4px; color: var(--muted); font-size: .77rem; }
   .metric strong { font-size: 1.43rem; }
   .channel-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-heading { align-items: start; flex-direction: column; gap: 10px; }
-  .menu-row { grid-template-columns: minmax(90px, 1fr) minmax(110px, 1fr); gap: 8px 12px; }
-  .menu-row > div:first-child { grid-column: 1 / -1; }
-  .menu-row > button { justify-self: start; }
+  .inventory-row { grid-template-columns: 1fr; gap: 10px; padding-inline: 13px; }
+  .inventory-controls { justify-items: start; }
+  .quick-stock { justify-content: flex-start; }
+  .activity-row { padding-inline: 13px; flex-wrap: wrap; }
   .panel-heading { padding-inline: 13px; }
   .nav-icon { width: auto; }
   .pilot { font-size: .66rem; }
@@ -190,4 +218,10 @@ legend { padding-inline: 4px; color: var(--muted); font-size: .77rem; }
   .sidebar .brand { font-size: 1.05rem; }
   .sidebar-link:first-child { display: none; }
   .topline { font-size: .61rem; }
+}
+@media print {
+  :root, body { background: white; color: black; }
+  body.receipt-printing > :not(#receipt-print) { display: none !important; }
+  body.receipt-printing #receipt-print { display: block; max-width: 100mm; margin-inline: auto; }
+  .receipt-sheet .muted, .receipt-sheet .row-description { color: #222; }
 }

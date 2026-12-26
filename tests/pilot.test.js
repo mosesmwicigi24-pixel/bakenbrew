@@ -12,6 +12,52 @@ const { createClient } = require('redis');
 const project = resolve(__dirname, '..');
 const password = 'pilot-staff-test-password-2026';
 
+test('pickup settings close new website orders while preserving successful checkout replays', async t => {
+  const startPilot = await startFixture(t);
+  const baseUrl = await startPilot();
+  const login = await fetch(baseUrl + '/api/staff/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const orderBody = JSON.stringify({ name: 'Pickup test', items: [{ id: 'flat-white', quantity: 1 }] });
+  const place = key => fetch(baseUrl + '/api/orders', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: orderBody,
+  });
+
+  const order = await place('pickup-before-pause');
+  assert.equal(order.status, 201);
+  const reference = (await order.json()).order.code;
+  const settings = {
+    pickupEnabled: false, pickupMessage: 'Pickup resumes tomorrow.',
+    address: 'Test address', hours: 'Daily · 10:00 am–5:00 pm',
+  };
+  const update = await fetch(baseUrl + '/api/staff/settings', {
+    method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify(settings),
+  });
+  assert.equal(update.status, 200);
+  const publicMenu = await (await fetch(baseUrl + '/api/menu')).json();
+  assert.equal(publicMenu.location.pickupEnabled, false);
+  assert.equal(publicMenu.location.address, settings.address);
+  const hazel = await fetch(baseUrl + '/api/hazel', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: 'Can I order for pickup?' }),
+  });
+  assert.match((await hazel.json()).reply, /Pickup resumes tomorrow\./);
+
+  const refused = await place('pickup-after-pause');
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, settings.pickupMessage);
+  const retry = await place('pickup-before-pause');
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).order.code, reference);
+  const counter = await fetch(baseUrl + '/api/staff/orders', {
+    method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json', 'Idempotency-Key': 'counter-during-pause' },
+    body: JSON.stringify({ ...JSON.parse(orderBody), service: 'dine_in' }),
+  });
+  assert.equal(counter.status, 201);
+});
+
 async function openPort() {
   const socket = createServer();
   socket.listen(0, '127.0.0.1');
@@ -88,6 +134,10 @@ async function startPilot(workers, connections) {
       HOST: '127.0.0.1',
       PORT: String(port),
       SECURE_COOKIES: '0',
+      CAFE_FACEBOOK_ACCESS_TOKEN: '',
+      CAFE_INSTAGRAM_ACCESS_TOKEN: '',
+      CAFE_WHATSAPP_ACCESS_TOKEN: '',
+      CAFE_TIKTOK_ACCESS_TOKEN: '',
       STAFF_PASSWORD: password,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
