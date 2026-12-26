@@ -334,7 +334,8 @@ async function openDomain(pool) {
 
       if (!staff) {
         const settings = await one(connection, 'SELECT pickup_enabled, pickup_message FROM cafe_settings WHERE id = 1 FOR SHARE');
-        requireInput(settings?.pickup_enabled !== false, settings?.pickup_message || 'Pickup ordering is paused.', 409);
+        requireInput(settings, 'Café settings are temporarily unavailable.', 503);
+        requireInput(settings.pickup_enabled, settings.pickup_message || 'Pickup ordering is paused.', 409);
       }
 
       // Lock in the same item order as other stock operations, independently of ticket order.
@@ -647,9 +648,11 @@ async function openDomain(pool) {
 
     const answer = (reply, items = []) => ({ reply, items: items.map(item => item.id), handoff: false });
     if (/address|location|directions|where are|hours|what time|opening|closing|when (are|do)/i.test(query)) {
-      if (!settings) return answer('This is the pilot café. The sample hours are ' + location.hours.toLowerCase() + ', and the pickup address is still to be confirmed.');
-      const hours = settings.hours ? 'The café hours are ' + settings.hours + '.' : 'The café team can confirm opening hours.';
-      const address = settings.address ? 'You can find us at ' + settings.address + '.' : 'The pickup address is still to be confirmed.';
+      const { hours: configuredHours, address: configuredAddress } = settings ?? location;
+      const hours = configuredHours === location.hours ? 'The pilot hours are ' + configuredHours + '.' :
+        configuredHours ? 'The café hours are ' + configuredHours + '.' : 'The café team can confirm opening hours.';
+      const address = configuredAddress && configuredAddress !== location.address ? 'You can find us at ' + configuredAddress + '.' :
+        'The pickup address is still to be confirmed.';
       return answer(hours + ' ' + address);
     }
     if (/delivery|ship|card|pay|m.pesa|pick[\s-]?up/i.test(query)) {
