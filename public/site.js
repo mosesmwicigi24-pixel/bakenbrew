@@ -13,6 +13,7 @@ let menu = [];
 let menuById = new Map();
 let menuLoaded = false;
 let currency = "KES";
+let pickupPaused = false;
 let selectedCategory = "";
 let selectedItem;
 let cart = readStorage(localStorage, cartStorageKey, []);
@@ -125,6 +126,10 @@ function updateVisit(location) {
   const address = displayLocation(location?.address);
   if (hours) get("visit-hours").textContent = hours;
   if (address) get("visit-address").textContent = address;
+  pickupPaused = location?.pickupEnabled === false;
+  const pickupNotice = get("pickup-notice");
+  pickupNotice.hidden = !pickupPaused;
+  pickupNotice.textContent = pickupPaused ? location.pickupMessage || "Pickup ordering is paused." : "";
 }
 
 function renderFilters() {
@@ -165,10 +170,10 @@ function renderMenu() {
     }
     const body = create("div", "menu-card-body");
     const actions = create("div", "menu-card-actions");
-    const add = create("button", "add-button", item.available ? "Add +" : "Sold out");
+    const add = create("button", "add-button", !item.available ? "Sold out" : pickupPaused ? "Pickup paused" : "Add +");
     add.type = "button";
-    add.disabled = !item.available;
-    add.setAttribute("aria-label", item.available ? `Add ${item.name}` : `${item.name} sold out`);
+    add.disabled = !item.available || pickupPaused;
+    add.setAttribute("aria-label", !item.available ? `${item.name} sold out` : pickupPaused ? "Pickup paused" : `Add ${item.name}`);
     add.setAttribute("aria-haspopup", "dialog");
     add.addEventListener("click", () => openItem(item));
 
@@ -180,7 +185,7 @@ function renderMenu() {
 }
 
 function openItem(item) {
-  if (!item.available || orderSubmitting) return;
+  if (!item.available || orderSubmitting || pickupPaused) return;
   if (hazelDialog.open) hazelDialog.close();
   selectedItem = item;
   get("item-title").textContent = item.name;
@@ -323,7 +328,7 @@ function renderCart(focusKey, control) {
 
 function addToCart(event) {
   event.preventDefault();
-  if (!selectedItem?.available) return;
+  if (!selectedItem?.available || pickupPaused) return;
   const quantity = get("item-quantity").valueAsNumber;
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > maxQuantity) return;
   const modifiers = currentModifiers();

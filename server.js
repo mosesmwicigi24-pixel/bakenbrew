@@ -7,6 +7,8 @@ const { join } = require('node:path');
 const { Pool } = require('pg');
 const { createClient } = require('redis');
 const { openDomain, UserError, requireInput } = require('./domain.js');
+const { openSocialConnections } = require('./social-connections.js');
+const { openCafeSettings } = require('./cafe-settings.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -33,6 +35,9 @@ const assets = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/hub': ['hub.html', 'text/html; charset=utf-8'],
   '/hub/': ['hub.html', 'text/html; charset=utf-8'],
+  '/hub/settings': ['settings.html', 'text/html; charset=utf-8'],
+  '/settings.css': ['settings.css', 'text/css; charset=utf-8'],
+  '/settings.js': ['settings.js', 'text/javascript; charset=utf-8'],
   '/site.css': ['site.css', 'text/css; charset=utf-8'],
   '/site.js': ['site.js', 'text/javascript; charset=utf-8'],
   '/hub.css': ['hub.css', 'text/css; charset=utf-8'],
@@ -152,7 +157,7 @@ async function login(cache, password, previousToken) {
   return token;
 }
 
-async function route(request, response, cafe, cache) {
+async function route(request, response, cafe, cache, settings, social) {
   const { pathname } = new URL(request.url, 'http://localhost');
   const method = request.method;
   if (method === 'GET' || method === 'HEAD') {
@@ -167,7 +172,8 @@ async function route(request, response, cafe, cache) {
 
   if (method !== 'GET' && method !== 'HEAD' && pathname.startsWith('/api/')) sameOrigin(request);
   if (method === 'GET' && pathname === '/api/menu') {
-    return json(response, 200, { items: await cafe.menu(), location: cafe.location, currency: 'KES', demo: true });
+    const [items, location] = await Promise.all([cafe.menu(), settings.get()]);
+    return json(response, 200, { items, location: { ...cafe.location, ...location }, currency: 'KES', demo: true });
   }
 
   if (method === 'POST' && pathname === '/api/orders') {
@@ -184,7 +190,7 @@ async function route(request, response, cafe, cache) {
 
   if (method === 'POST' && pathname === '/api/hazel') {
     await rateLimit(cache, request, 'hazel', 25);
-    return json(response, 200, await cafe.hazel(await body(request)));
+    return json(response, 200, await cafe.hazel(await body(request), await settings.get()));
   }
 
   if (method === 'POST' && pathname === '/api/staff/login') {
@@ -203,7 +209,14 @@ async function route(request, response, cafe, cache) {
       setSessionCookie(response, '', 0);
       return json(response, 200, { ok: true });
     }
-    if (method === 'GET' && pathname === '/api/staff/dashboard') return json(response, 200, await cafe.dashboard());
+    if (method === 'GET' && pathname === '/api/staff/dashboard') {
+      const dashboard = await cafe.dashboard();
+      return json(response, 200, { ...dashboard, channels: await social.withStatus(dashboard.channels) });
+    }
+    if (pathname === '/api/staff/settings') {
+      if (method === 'GET') return json(response, 200, { settings: await settings.get() });
+      if (method === 'PUT') return json(response, 200, { settings: await settings.update(await body(request)) });
+    }
     if (method === 'POST' && pathname === '/api/staff/orders') {
       const { order, replay } = await cafe.createOrder(await body(request), request.headers['idempotency-key'], true);
       return json(response, replay ? 200 : 201, { order });
@@ -214,13 +227,35 @@ async function route(request, response, cafe, cache) {
     if (method === 'POST' && pathname === '/api/staff/drafts') {
       return json(response, 201, { draft: await cafe.createDraft(await body(request)) });
     }
+    if (method === 'POST' && pathname === '/api/staff/menu') {
+      return json(response, 201, { item: await cafe.createMenu(await body(request)) });
+    }
+    if (method === 'POST' && pathname === '/api/staff/ingredients') {
+      return json(response, 201, { ingredient: await cafe.saveIngredient(null, await body(request)) });
+    }
+    if (method === 'POST') {
+      const verification = pathname.match(/^\/api\/staff\/integrations\/([a-z]+)\/verify$/);
+      if (verification) {
+        await rateLimit(cache, request, 'account-verification', 12);
+        return json(response, 200, { connection: await social.verify(verification[1]) });
+      }
+      const waste = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/waste$/);
+      if (waste) return json(response, 200, { item: await cafe.recordMenuWaste(waste[1], await body(request)) });
+      const movement = pathname.match(/^\/api\/staff\/ingredients\/([a-zA-Z0-9-]+)\/movements$/);
+      if (movement) return json(response, 200, { ingredient: await cafe.recordIngredientMovement(movement[1], await body(request)) });
+    }
+    if (method === 'PUT') {
+      const recipe = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/recipe$/);
+      if (recipe) return json(response, 200, { item: await cafe.saveRecipe(recipe[1], await body(request)) });
+    }
     if (method === 'PATCH') {
-      const match = pathname.match(/^\/api\/staff\/(orders|menu|handoffs|drafts)\/([a-zA-Z0-9-]+)$/);
+      const match = pathname.match(/^\/api\/staff\/(orders|menu|ingredients|handoffs|drafts)\/([a-zA-Z0-9-]+)$/);
       if (match) {
         const [, section, id] = match;
         const data = await body(request);
         if (section === 'orders') return json(response, 200, { order: await cafe.updateOrder(id, data.action) });
         if (section === 'menu') return json(response, 200, { item: await cafe.updateMenu(id, data) });
+        if (section === 'ingredients') return json(response, 200, { ingredient: await cafe.saveIngredient(id, data) });
         if (section === 'handoffs') return json(response, 200, { handoff: await cafe.resolveHandoff(id, data.status) });
         return json(response, 200, { draft: await cafe.approveDraft(id, data.status) });
       }
@@ -245,8 +280,10 @@ async function start() {
   cache.on('error', error => console.error('Redis connection error', error.code ?? error.name));
   cache.on('ready', () => { connectedBefore = true; });
   let cafe;
+  let settings;
   try {
     await cache.connect();
+    settings = await openCafeSettings(pool);
     cafe = await openDomain(pool);
   } catch (error) {
     if (cache.isOpen) cache.destroy();
@@ -254,10 +291,11 @@ async function start() {
     throw error;
   }
 
+  const social = openSocialConnections(cache, redisPrefix);
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     standardHeaders(response);
     try {
-      await route(request, response, cafe, cache);
+      await route(request, response, cafe, cache, settings, social);
     } catch (error) {
       if (response.headersSent) return response.destroy();
       if (error instanceof UserError) return json(response, error.status, { error: error.message });

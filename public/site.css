@@ -70,6 +70,14 @@ dialog::backdrop { background: #25170f8a; }
   text-transform: uppercase;
 }
 .muted { color: var(--muted); }
+.pickup-notice {
+  margin-block: 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  color: var(--rust-dark);
+  background: var(--cream);
+}
 .small { font-size: .84rem; }
 .full-width { width: 100%; }
 .visually-hidden {

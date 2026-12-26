@@ -17,4 +17,4 @@ database_host=$("${compose[@]}" port db 5432)
 redis_host=$("${compose[@]}" port redis 6379)
 DATABASE_URL="postgresql://cafe_test:$CAFE_TEST_PASSWORD@$database_host/cafe_test" \
   REDIS_URL="redis://:$CAFE_TEST_PASSWORD@$redis_host/0" \
-  node --test tests/pilot.test.js
+  node --test tests/*.test.js

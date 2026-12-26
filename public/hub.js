@@ -22,6 +22,7 @@ const amountFormatter = new Intl.NumberFormat('en-KE', {
   maximumFractionDigits: 2,
 });
 const dateFormatter = new Intl.DateTimeFormat('en-KE', { dateStyle: 'medium', timeStyle: 'short' });
+const quantityFormatter = new Intl.NumberFormat('en-KE');
 
 let dashboard = null;
 let dashboardRequest = 0;
@@ -95,8 +96,7 @@ function showToast(message) {
 }
 
 function showSignin() {
-  if (byId('item-dialog').open) byId('item-dialog').close();
-  if (byId('confirm-dialog').open) byId('confirm-dialog').close();
+  for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   dashboard = null;
   cart = [];
   counterRequest = null;
@@ -104,7 +104,7 @@ function showSignin() {
   byId('counter-form').reset();
   byId('draft-form').reset();
   byId('toast').hidden = true;
-  for (const id of ['metrics', 'channel-sales', 'orders', 'till-metrics', 'counter-menu', 'cart-items', 'menu-list', 'handoffs', 'channel-list', 'draft-list']) {
+  for (const id of ['metrics', 'channel-sales', 'orders', 'till-metrics', 'counter-menu', 'cart-items', 'menu-list', 'ingredient-list', 'inventory-activity-list', 'recipe-ingredients', 'receipt-preview', 'receipt-print', 'handoffs', 'channel-list', 'draft-list']) {
     byId(id).replaceChildren();
   }
   byId('staff-app').hidden = true;
@@ -214,7 +214,10 @@ function renderOrders() {
     const actions = availableOrderActions(order).map((action) => {
       const type = ['refund', 'cancel'].includes(action) ? 'danger' : 'secondary';
       return `<button class="button compact ${type}" type="button" data-order-action="${action}" data-code="${escapeHtml(order.code)}">${orderActions[action].label}</button>`;
-    }).join('');
+    });
+    if (canPrintReceipt(order)) {
+      actions.push(`<button class="button compact secondary" type="button" data-receipt-code="${escapeHtml(order.code)}">View receipt</button>`);
+    }
     const details = [order.code, serviceLabel(order.service), human(order.channel), dateTime(order.createdAt)].filter(Boolean);
     const lines = order.items.map((item) => {
       const modifiers = item.modifiers.map((modifier) => typeof modifier === 'string' ? modifier : modifier.name).join(', ');
@@ -225,17 +228,47 @@ function renderOrders() {
     return `<article class="order-row">
       <div class="row-heading"><div><h3>${escapeHtml(order.name)}</h3><p class="row-description">${details.map(escapeHtml).join(' · ')}</p></div><div class="row-badges">${badge(human(order.status), status)}${badge(human(order.paymentStatus), payment)}</div></div>
       <div class="order-detail"><ul>${lines}</ul><strong>${money(order.total)}</strong></div>
-      ${actions ? `<div class="row-actions">${actions}</div>` : ''}
+      ${actions.length ? `<div class="row-actions">${actions.join('')}</div>` : ''}
     </article>`;
   }).join('');
   byId('orders').innerHTML = rendered || empty(filter === 'active' ? 'No active orders.' : 'No orders yet.');
+}
+
+function canPrintReceipt(order) {
+  return order?.status === 'completed' && order.paymentStatus === 'paid';
+}
+
+function openReceipt(order) {
+  if (!canPrintReceipt(order)) return;
+  const lines = order.items.map((item) => {
+    const modifiers = item.modifiers.map((modifier) => typeof modifier === 'string' ? modifier : modifier.name).join(', ');
+    return `<tr>
+      <td>${escapeHtml(item.name)}${modifiers ? `<br><span class="small muted">${escapeHtml(modifiers)}</span>` : ''}</td>
+      <td>${escapeHtml(item.quantity)}</td><td>${money(item.unitPrice)}</td><td>${money(item.total)}</td>
+    </tr>`;
+  }).join('');
+  const receipt = `<article class="receipt-sheet">
+    <h3>Bake and Brew Caffee</h3>
+    <p>Pilot till receipt · ${escapeHtml(order.code)}</p>
+    <p class="row-description">Ordered ${escapeHtml(dateTime(order.createdAt))} · ${escapeHtml(serviceLabel(order.service))}</p>
+    <table><thead><tr><th scope="col">Item</th><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Amount</th></tr></thead>
+      <tbody>${lines}</tbody><tfoot><tr><td colspan="3">Total paid</td><td>${money(order.total)}</td></tr></tfoot>
+    </table>
+  </article>`;
+  byId('receipt-preview').innerHTML = receipt;
+  byId('receipt-print').innerHTML = receipt;
+  byId('receipt-dialog').showModal();
+}
+
+function sellableStock(item) {
+  return item.availableStock ?? item.stock ?? 20;
 }
 
 function renderCounterMenu() {
   const categories = [...new Set(dashboard.menu.map((item) => item.category))];
   byId('counter-menu').innerHTML = categories.map((category) => {
     const items = dashboard.menu.filter((item) => item.category === category).map((item) => {
-      const available = item.available && item.stock !== 0;
+      const available = item.available && sellableStock(item) > 0;
       return `<button class="product" type="button" data-item-id="${escapeHtml(item.id)}" ${available ? '' : 'disabled'}><span>${escapeHtml(item.name)}</span><small>${available ? money(item.price) : 'Unavailable'}</small></button>`;
     }).join('');
     return `<section><h3 class="category-heading">${escapeHtml(category)}</h3><div class="product-grid">${items}</div></section>`;
@@ -243,12 +276,12 @@ function renderCounterMenu() {
 }
 
 function openItem(item) {
-  if (!item?.available || item.stock === 0) return;
+  if (!item?.available || sellableStock(item) === 0) return;
   configuredItem = item;
   const form = byId('item-form');
   form.reset();
   const quantity = form.elements.quantity;
-  quantity.max = String(Math.min(item.stock ?? 20, 20));
+  quantity.max = String(Math.min(sellableStock(item), 20));
   byId('item-dialog-title').textContent = item.name;
   byId('item-dialog-price').textContent = money(item.price);
   const modifiers = item.modifiers.map((modifier) => `
@@ -275,7 +308,7 @@ function addConfiguredItem(event) {
     event.currentTarget.elements.quantity.reportValidity();
     return;
   }
-  const max = Math.max(0, Math.min((item.stock ?? Infinity) - inCart, 20 - (existing?.quantity ?? 0), 50 - cartQuantity));
+  const max = Math.max(0, Math.min(sellableStock(item) - inCart, 20 - (existing?.quantity ?? 0), 50 - cartQuantity));
   if (quantity > max) {
     const message = max ? `You can add ${max} more with these options.` : 'This ticket has reached the quantity or stock limit.';
     event.currentTarget.elements.quantity.setCustomValidity(message);
@@ -301,15 +334,151 @@ function renderCart() {
   byId('counter-submit').disabled = cart.length === 0;
 }
 
+function inventoryButton(action, label, item, unavailable = false) {
+  return `<button class="button compact secondary" type="button" data-inventory-action="${action}" data-id="${escapeHtml(item.id)}"
+    aria-label="${escapeHtml(`${label} for ${item.name}`)}" ${unavailable ? 'disabled' : ''}>${label}</button>`;
+}
+
 function renderMenu() {
-  byId('menu-list').innerHTML = dashboard.menu.map((item) => `
-    <form class="menu-row" data-menu-id="${escapeHtml(item.id)}">
-      <div><h3>${escapeHtml(item.name)}</h3><p class="row-description">${escapeHtml(item.category)} · ${money(item.price)}</p></div>
-      <label class="field">Stock<input name="stock" type="number" min="0" max="100000" step="1" value="${escapeHtml(item.stock)}" placeholder="Untracked" aria-label="Stock for ${escapeHtml(item.name)}"></label>
-      <label class="input-check"><input name="available" type="checkbox" ${item.enabled ? 'checked' : ''} aria-label="Enable ${escapeHtml(item.name)} on the menu">Enabled</label>
-      <button class="button secondary compact" type="submit" aria-label="Save ${escapeHtml(item.name)}">Save</button>
-    </form>
-  `).join('') || empty('No menu items yet.');
+  byId('menu-list').innerHTML = dashboard.menu.map((item) => {
+    const status = item.enabled ? (item.available ? badge('On menu', 'good') : badge('Sold out', 'wait')) : badge('Disabled');
+    const recipeCount = item.recipe?.length ?? 0;
+    const recipeLabel = recipeCount === 1 ? '1 recipe ingredient' : `${recipeCount} recipe ingredients`;
+    return `<article class="inventory-row">
+      <div>
+        <div class="inventory-name"><h3>${escapeHtml(item.name)}</h3>${status}</div>
+        <p class="row-description">${escapeHtml(item.category)} · ${money(item.price)} · ${escapeHtml(recipeLabel)}</p>
+        ${item.enabled && sellableStock(item) < item.stock ? `<p class="row-description">Ingredients available for ${escapeHtml(quantityFormatter.format(sellableStock(item)))} finished items.</p>` : ''}
+      </div>
+      <div class="inventory-controls">
+        <div class="inventory-actions">
+          ${inventoryButton('edit-menu', 'Edit item', item)}
+          ${inventoryButton('recipe', 'Recipe', item)}
+          ${inventoryButton('finished-waste', 'Record waste', item, item.stock < 1)}
+        </div>
+        <form class="quick-stock" data-menu-id="${escapeHtml(item.id)}">
+          <label class="field">Finished stock<input name="stock" type="number" min="0" max="100000" step="1" inputmode="numeric" value="${escapeHtml(item.stock)}" aria-label="Stock for ${escapeHtml(item.name)}" required></label>
+          <label class="input-check"><input name="available" type="checkbox" ${item.enabled ? 'checked' : ''} aria-label="Enable ${escapeHtml(item.name)} on the menu">Enabled</label>
+          <button class="button secondary compact" type="submit" aria-label="Save stock for ${escapeHtml(item.name)}">Save stock</button>
+        </form>
+      </div>
+    </article>`;
+  }).join('') || empty('No menu items yet.');
+
+  byId('ingredient-list').innerHTML = (dashboard.ingredients ?? []).map((ingredient) => `
+    <article class="inventory-row">
+      <div>
+        <div class="inventory-name"><h3>${escapeHtml(ingredient.name)}</h3>${ingredient.enabled ? badge('Active', 'good') : badge('Disabled')}</div>
+        <p class="row-description">${escapeHtml(quantityFormatter.format(ingredient.stock))} ${escapeHtml(ingredient.unit)} on hand</p>
+      </div>
+      <div class="inventory-actions">
+        ${inventoryButton('edit-ingredient', 'Edit ingredient', ingredient)}
+        ${inventoryButton('ingredient-movement', 'Move stock', ingredient)}
+      </div>
+    </article>`).join('') || empty('Add an ingredient to receive stock or start a recipe.');
+  renderInventoryActivity();
+}
+
+function renderInventoryActivity() {
+  const movements = (dashboard.stockActivity ?? []).map((event) => ({
+    ...event,
+    label: human(event.kind),
+    value: `${event.change > 0 ? '+' : ''}${quantityFormatter.format(event.change)} ${event.unit ?? ''}`.trim(),
+  }));
+  const prices = (dashboard.priceChanges ?? []).map((event) => ({
+    ...event,
+    label: 'Price change',
+    value: `${money(event.previousPrice)} → ${money(event.newPrice)}`,
+  }));
+  const events = [...movements, ...prices].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 12);
+  byId('inventory-activity-list').innerHTML = events.map((event) => `
+    <article class="activity-row">
+      <div><p><strong>${escapeHtml(event.name)}</strong> · ${escapeHtml(event.label)} · ${escapeHtml(event.value)}</p>
+        ${event.reason ? `<p class="small muted">${escapeHtml(event.reason)}</p>` : ''}</div>
+      <time datetime="${escapeHtml(event.createdAt)}">${escapeHtml(dateTime(event.createdAt))}</time>
+    </article>`).join('') || empty('No stock movements or price changes recorded yet.');
+}
+
+function openCatalogue(item) {
+  const form = byId('catalogue-form');
+  form.reset();
+  form.dataset.id = item?.id ?? '';
+  byId('catalogue-error').hidden = true;
+  byId('catalogue-dialog-title').textContent = item ? `Edit ${item.name}` : 'Add menu item';
+  byId('catalogue-submit').textContent = item ? 'Save changes' : 'Add menu item';
+  byId('catalogue-stock-field').hidden = Boolean(item);
+  form.elements.stock.required = !item;
+  byId('catalogue-price-reason-field').hidden = !item;
+  if (item) {
+    form.elements.name.value = item.name;
+    form.elements.description.value = item.description;
+    form.elements.category.value = item.category;
+    form.elements.price.value = (item.price / 100).toFixed(2);
+    form.elements.allergens.value = item.allergens.join(', ');
+    form.elements.available.checked = item.enabled;
+  }
+  byId('catalogue-dialog').showModal();
+}
+
+function openIngredient(ingredient) {
+  const form = byId('ingredient-form');
+  form.reset();
+  form.dataset.id = ingredient?.id ?? '';
+  byId('ingredient-error').hidden = true;
+  byId('ingredient-dialog-title').textContent = ingredient ? `Edit ${ingredient.name}` : 'Add ingredient';
+  byId('ingredient-submit').textContent = ingredient ? 'Save changes' : 'Add ingredient';
+  form.elements.unit.disabled = Boolean(ingredient);
+  if (ingredient) {
+    form.elements.name.value = ingredient.name;
+    form.elements.unit.value = ingredient.unit;
+    form.elements.enabled.checked = ingredient.enabled;
+  }
+  byId('ingredient-dialog').showModal();
+}
+
+function syncMovementFields(form) {
+  const { kind, quantity, reason } = form.elements;
+  const isCount = kind.value === 'count';
+  const isWaste = kind.value === 'waste';
+  const unit = form.dataset.unit;
+  quantity.min = isCount ? '0' : '1';
+  quantity.max = isWaste ? form.dataset.stock : '100000000';
+  reason.required = isWaste;
+  byId('movement-quantity-title').textContent = `${isCount ? 'Counted stock' : 'Quantity'} (${unit})`;
+  byId('movement-reason-title').textContent = isWaste ? 'Waste reason' : 'Reason or reference (optional)';
+  byId('movement-submit').textContent = isWaste ? 'Record waste' : isCount ? 'Save count' : 'Receive stock';
+}
+
+function openMovement(item, isMenu) {
+  const form = byId('movement-form');
+  form.reset();
+  form.dataset.id = item.id;
+  form.dataset.kind = isMenu ? 'menu' : 'ingredient';
+  form.dataset.unit = isMenu ? 'items' : item.unit;
+  form.dataset.stock = String(item.stock);
+  form.elements.kind.value = isMenu ? 'waste' : 'receipt';
+  byId('movement-error').hidden = true;
+  byId('movement-kind-field').hidden = isMenu;
+  byId('movement-title').textContent = isMenu ? `Record waste for ${item.name}` : `Move stock for ${item.name}`;
+  byId('movement-detail').textContent = `${quantityFormatter.format(item.stock)} ${form.dataset.unit} on hand`;
+  syncMovementFields(form);
+  byId('movement-dialog').showModal();
+}
+
+function openRecipe(item) {
+  const form = byId('recipe-form');
+  const ingredients = dashboard.ingredients ?? [];
+  form.dataset.id = item.id;
+  byId('recipe-error').hidden = true;
+  byId('recipe-title').textContent = `Recipe for ${item.name}`;
+  byId('recipe-submit').disabled = !ingredients.length;
+  const quantities = new Map((item.recipe ?? []).map((entry) => [entry.ingredientId, entry.quantity]));
+  byId('recipe-ingredients').innerHTML = ingredients.map((ingredient) => `
+    <label class="field"><span>${escapeHtml(ingredient.name)} <small class="muted">(${escapeHtml(ingredient.unit)}${ingredient.enabled ? '' : ', disabled'})</small></span>
+      <input type="number" min="0" max="1000000" step="1" inputmode="numeric" data-ingredient-id="${escapeHtml(ingredient.id)}"
+        value="${escapeHtml(quantities.get(ingredient.id))}" placeholder="0">
+    </label>`).join('') || '<p class="muted small">Add an ingredient before setting this recipe.</p>';
+  byId('recipe-dialog').showModal();
 }
 
 function renderHandoffs() {
@@ -326,8 +495,13 @@ function renderHandoffs() {
 function renderSocial() {
   const channels = dashboard.channels;
   const selected = byId('draft-channel').value;
+  const statusLabels = { verified: 'Account verified', error: 'Verification failed', ready_to_verify: 'Ready to verify', pending: 'Connection pending' };
   byId('channel-list').innerHTML = channels.map((channel) => `
-    <div class="channel"><h3>${escapeHtml(channel.name)}</h3>${channel.status === 'connected' ? badge('Connected', 'good') : badge('Connection pending', 'wait')}</div>
+    <div class="channel"><h3>${escapeHtml(channel.name)}</h3>
+      ${badge(statusLabels[channel.status] || statusLabels.pending, channel.status === 'verified' ? 'good' : 'wait')}
+      ${channel.account || channel.message ? `<p class="row-description">${escapeHtml(channel.account || channel.message)}</p>` : ''}
+      ${channel.status !== 'pending' ? `<button class="button secondary compact" type="button" data-verify-channel="${escapeHtml(channel.id)}">Verify account</button>` : ''}
+    </div>
   `).join('');
   byId('draft-channel').innerHTML = channels.map((channel) => `
     <option value="${escapeHtml(channel.id)}">${escapeHtml(channel.name)}</option>
@@ -352,8 +526,13 @@ function confirmAction(title, detail, action) {
   });
 }
 
-async function mutate(button, path, options, { success, onSuccess } = {}) {
+async function mutate(button, path, options, { success, onSuccess, feedback } = {}) {
+  const dialog = button.closest('.inventory-dialog');
+  const closeButtons = dialog?.querySelectorAll('[data-close-dialog]') ?? [];
   button.disabled = true;
+  if (dialog) dialog.dataset.saving = 'true';
+  for (const closeButton of closeButtons) closeButton.disabled = true;
+  if (feedback) feedback.hidden = true;
   showPageError('');
   try {
     const result = await request(path, options);
@@ -362,12 +541,17 @@ async function mutate(button, path, options, { success, onSuccess } = {}) {
     if (dashboard && success) showToast(success);
   } catch (error) {
     if (error.status === 401) showSignin();
-    else {
+    else if (feedback) {
+      feedback.textContent = error.message;
+      feedback.hidden = false;
+    } else {
       showPageError(error.message);
       byId('page-error').scrollIntoView({ block: 'nearest' });
     }
   } finally {
     button.disabled = button === byId('counter-submit') && cart.length === 0;
+    if (dialog) delete dialog.dataset.saving;
+    for (const closeButton of closeButtons) closeButton.disabled = false;
   }
 }
 
@@ -428,6 +612,11 @@ for (const button of document.querySelectorAll('[data-filter]')) {
 }
 
 byId('orders').addEventListener('click', async (event) => {
+  const receipt = event.target.closest('[data-receipt-code]');
+  if (receipt) {
+    openReceipt(dashboard.orders.find((order) => order.code === receipt.dataset.receiptCode));
+    return;
+  }
   const button = event.target.closest('[data-order-action]');
   if (!button) return;
   const { orderAction: action, code } = button.dataset;
@@ -507,15 +696,139 @@ byId('counter-form').addEventListener('submit', async (event) => {
 byId('menu-list').addEventListener('submit', async (event) => {
   event.preventDefault();
   const form = event.target;
-  const body = { available: form.elements.available.checked };
-  if (form.elements.stock.value !== '') body.stock = Number(form.elements.stock.value);
-  await mutate(event.submitter, `/api/staff/menu/${encodeURIComponent(form.dataset.menuId)}`, { method: 'PATCH', body }, { success: 'Menu item updated.' });
+  const item = dashboard.menu.find((entry) => entry.id === form.dataset.menuId);
+  if (!item) return;
+  const stock = form.elements.stock.valueAsNumber;
+  const available = form.elements.available.checked;
+  const body = {};
+  if (stock !== item.stock) body.stock = stock;
+  if (available !== item.enabled) body.available = available;
+  if (!Object.keys(body).length) return;
+  await mutate(event.submitter, `/api/staff/menu/${encodeURIComponent(item.id)}`, { method: 'PATCH', body }, { success: 'Menu stock and availability saved.' });
+});
+
+byId('new-menu-item').addEventListener('click', () => openCatalogue());
+byId('new-ingredient').addEventListener('click', () => openIngredient());
+
+byId('menu-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-inventory-action]');
+  if (!button || !dashboard) return;
+  const item = dashboard.menu.find((entry) => entry.id === button.dataset.id);
+  if (!item) return;
+  const handlers = {
+    'edit-menu': () => openCatalogue(item),
+    'recipe': () => openRecipe(item),
+    'finished-waste': () => openMovement(item, true),
+  };
+  handlers[button.dataset.inventoryAction]?.();
+});
+
+byId('ingredient-list').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-inventory-action]');
+  if (!button || !dashboard) return;
+  const ingredient = dashboard.ingredients.find((entry) => entry.id === button.dataset.id);
+  if (!ingredient) return;
+  if (button.dataset.inventoryAction === 'edit-ingredient') openIngredient(ingredient);
+  else openMovement(ingredient, false);
+});
+
+function saveInventory(event, path, method, body, success, errorId) {
+  const dialog = event.currentTarget.closest('.inventory-dialog');
+  return mutate(event.submitter, path, { method, body }, {
+    success,
+    feedback: byId(errorId),
+    onSuccess: () => dialog.close(),
+  });
+}
+
+byId('catalogue-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, description, category, price, allergens, available, stock, priceReason } = form.elements;
+  const id = form.dataset.id;
+  const body = {
+    name: name.value.trim(),
+    description: description.value.trim(),
+    category: category.value,
+    price: Math.round(price.valueAsNumber * 100),
+    allergens: allergens.value.split(',').map((entry) => entry.trim()).filter(Boolean),
+    enabled: available.checked,
+  };
+  if (!id) body.stock = stock.valueAsNumber;
+  if (id && priceReason.value.trim()) body.priceReason = priceReason.value.trim();
+  const path = id ? `/api/staff/menu/${encodeURIComponent(id)}` : '/api/staff/menu';
+  void saveInventory(event, path, id ? 'PATCH' : 'POST', body, id ? 'Menu item updated.' : 'Menu item added.', 'catalogue-error');
+});
+
+byId('ingredient-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const { name, unit, enabled } = form.elements;
+  const id = form.dataset.id;
+  const body = { name: name.value.trim(), enabled: enabled.checked };
+  if (!id) body.unit = unit.value;
+  const path = id ? `/api/staff/ingredients/${encodeURIComponent(id)}` : '/api/staff/ingredients';
+  void saveInventory(event, path, id ? 'PATCH' : 'POST', body, id ? 'Ingredient updated.' : 'Ingredient added.', 'ingredient-error');
+});
+
+byId('movement-form').elements.kind.addEventListener('change', (event) => {
+  syncMovementFields(event.currentTarget.form);
+});
+
+byId('movement-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const id = encodeURIComponent(form.dataset.id);
+  const { kind, quantity, reason } = form.elements;
+  const isMenu = form.dataset.kind === 'menu';
+  const body = { quantity: quantity.valueAsNumber, reason: reason.value.trim() };
+  if (!body.reason && !reason.required) delete body.reason;
+  if (!isMenu) body.kind = kind.value;
+  const path = isMenu ? `/api/staff/menu/${id}/waste` : `/api/staff/ingredients/${id}/movements`;
+  const message = { receipt: 'Ingredient stock received.', count: 'Ingredient count saved.', waste: 'Waste recorded.' }[kind.value];
+  void saveInventory(event, path, 'POST', body, message, 'movement-error');
+});
+
+byId('recipe-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const ingredients = [...form.querySelectorAll('[data-ingredient-id]')]
+    .filter((input) => input.valueAsNumber > 0)
+    .map((input) => ({ ingredientId: input.dataset.ingredientId, quantity: input.valueAsNumber }));
+  const path = `/api/staff/menu/${encodeURIComponent(form.dataset.id)}/recipe`;
+  void saveInventory(event, path, 'PUT', { ingredients }, 'Recipe saved.', 'recipe-error');
+});
+
+for (const dialog of document.querySelectorAll('.inventory-dialog')) {
+  dialog.addEventListener('cancel', (event) => {
+    if (dialog.dataset.saving) event.preventDefault();
+  });
+  dialog.addEventListener('click', (event) => {
+    if (event.target.closest('[data-close-dialog]') && !dialog.dataset.saving) dialog.close();
+  });
+}
+
+byId('print-receipt').addEventListener('click', () => {
+  document.body.classList.add('receipt-printing');
+  window.print();
+});
+window.addEventListener('afterprint', () => document.body.classList.remove('receipt-printing'));
+byId('receipt-dialog').addEventListener('close', () => {
+  document.body.classList.remove('receipt-printing');
+  byId('receipt-preview').replaceChildren();
+  byId('receipt-print').replaceChildren();
 });
 
 byId('handoffs').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-resolve]');
   if (!button) return;
   await mutate(button, `/api/staff/handoffs/${encodeURIComponent(button.dataset.resolve)}`, { method: 'PATCH', body: { status: 'resolved' } }, { success: 'Handoff marked resolved.' });
+});
+
+byId('channel-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-verify-channel]');
+  if (!button) return;
+  await mutate(button, `/api/staff/integrations/${encodeURIComponent(button.dataset.verifyChannel)}/verify`, { method: 'POST' });
 });
 
 byId('draft-form').addEventListener('submit', async (event) => {
