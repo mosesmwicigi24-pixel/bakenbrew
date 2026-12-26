@@ -12,7 +12,7 @@ sudo bash deploy/bootstrap-cafehub.sh --apply
 
 On a first Certbot registration, pass your chosen contact address after `--apply`. Run `--check` for a read-only preflight. Run `--http-only` to start the dedicated café stack and enable the local ACME challenge while the A record propagates, then rerun `--apply` to issue the certificate. Certificate issuance requires the exact A record and no unverified AAAA record.
 
-The bootstrap creates the café `.env` with new credentials and mode `0600` when the file is missing. An existing `.env` must already use the private binding and Secure cookies below. It checks for conflicting ports, Docker project ownership, site paths, and certificate lineages. It preserves the working HTTP challenge stage if certificate issuance or TLS setup fails. Use the manual steps below if your existing server layout differs.
+The bootstrap creates the café `.env` with new credentials and mode `0600` when the file is missing. An existing `.env` must already use the private binding and Secure cookies below. It checks for conflicting ports, Docker project ownership, site paths, and certificate lineages. It checks HTTP-01 and HTTPS against the confirmed VPS address and gives Nginx time to activate each site after reload. It preserves the working HTTP challenge stage if certificate issuance or TLS setup fails. Use the manual steps below if your existing server layout differs.
 
 ## Check the VPS before installation
 

@@ -215,6 +215,16 @@ activate_site() {
     fi
 }
 
+wait_for_response() {
+    local expected=$1 response attempt
+    shift
+    for ((attempt = 1; attempt <= 6; attempt++)); do
+        if response=$("$@") && [[ "$response" == "$expected" ]]; then return 0; fi
+        if ((attempt < 6)); then sleep 1; fi
+    done
+    return 1
+}
+
 for directory in "$acme" "$acme/.well-known" "$acme/.well-known/acme-challenge"; do
     [[ ! -L "$directory" && ( ! -e "$directory" || -d "$directory" ) ]] || fail 'The Café challenge webroot has an unexpected path.'
 done
@@ -223,8 +233,11 @@ activate_site cafehub-http.conf
 proof=$(mktemp "$acme/.well-known/acme-challenge/cafehub-probe.XXXXXX")
 printf '%s' cafehub-ok > "$proof"
 chmod 0644 "$proof"
-[[ $(curl --noproxy '*' --fail --silent --max-time 8 --resolve "$host:80:127.0.0.1" "http://$host/.well-known/acme-challenge/${proof##*/}") == cafehub-ok ]] ||
-    fail 'The local HTTP-01 challenge path did not return its proof.'
+# Check the address that public traffic reaches. Other local addresses can use
+# a different Nginx virtual host, and reload returns before new workers take over.
+wait_for_response cafehub-ok curl -q --noproxy '*' --fail --silent --max-time 4 \
+    --resolve "$host:80:$vps_ip" "http://$host/.well-known/acme-challenge/${proof##*/}" ||
+    fail "The HTTP-01 challenge at $vps_ip did not return its proof after Nginx reload. Check the café site's listen address and webroot permissions."
 rm -f -- "$proof"
 proof=
 if [[ "$mode" == --http-only ]]; then
@@ -243,7 +256,9 @@ if [[ ! -f "$lineage/fullchain.pem" ]]; then
 fi
 [[ -f "$lineage/fullchain.pem" && -f "$lineage/privkey.pem" ]] || fail 'The expected Café TLS files are unavailable.'
 activate_site cafehub-https.conf
-https=(curl --noproxy '*' --silent --max-time 8 --resolve "$host:443:127.0.0.1" -o /dev/null -w '%{http_code}')
-[[ $("${https[@]}" "https://$host/hub") == 200 && $("${https[@]}" "https://$host/api/staff/dashboard") == 401 &&
-   $("${https[@]}" "https://$host/api/menu") == 404 ]] || fail 'The local trusted-HTTPS Hub boundary checks failed.'
+https=(curl -q --noproxy '*' --silent --max-time 4 --resolve "$host:443:$vps_ip" -o /dev/null -w '%{http_code}')
+wait_for_response 200 "${https[@]}" "https://$host/hub" ||
+    fail "The Hub did not return 200 with trusted HTTPS at $vps_ip after Nginx reload."
+[[ $("${https[@]}" "https://$host/api/staff/dashboard") == 401 &&
+   $("${https[@]}" "https://$host/api/menu") == 404 ]] || fail 'The trusted-HTTPS Hub access checks failed.'
 say "Bake and Brew Hub is ready at https://$host/hub"
