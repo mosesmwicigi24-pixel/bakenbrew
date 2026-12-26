@@ -9,6 +9,8 @@ const { createClient } = require('redis');
 const { openDomain, UserError, requireInput } = require('./domain.js');
 const { openSocialConnections } = require('./social-connections.js');
 const { openCafeSettings } = require('./cafe-settings.js');
+const { openStaffAccounts } = require('./staff-accounts.js');
+const { actor, authorize, staffOrder, staffDashboard } = require('./staff-access.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -38,6 +40,9 @@ const assets = {
   '/hub/settings': ['settings.html', 'text/html; charset=utf-8'],
   '/settings.css': ['settings.css', 'text/css; charset=utf-8'],
   '/settings.js': ['settings.js', 'text/javascript; charset=utf-8'],
+  '/hub/staff': ['staff.html', 'text/html; charset=utf-8'],
+  '/staff.css': ['staff.css', 'text/css; charset=utf-8'],
+  '/staff.js': ['staff.js', 'text/javascript; charset=utf-8'],
   '/site.css': ['site.css', 'text/css; charset=utf-8'],
   '/site.js': ['site.js', 'text/javascript; charset=utf-8'],
   '/hub.css': ['hub.css', 'text/css; charset=utf-8'],
@@ -142,14 +147,25 @@ function setSessionCookie(response, token, duration) {
 
 const sessionKey = token => redisPrefix + ':session:' + sha256(token);
 const sessionSignature = token => createHmac('sha256', staffPasswordDigest).update(token).digest('hex');
+const bootstrap = { username: 'bootstrap-manager', displayName: 'Bootstrap manager', role: 'manager' };
 
-async function login(cache, password, previousToken) {
-  requireInput(staffPasswordDigest, 'Set STAFF_PASSWORD to enable the Bake and Brew Hub.', 503);
-  const candidate = sha256(typeof password === 'string' ? password : '');
-  requireInput(timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(staffPasswordDigest, 'hex')),
-    'Incorrect staff password.', 401);
+async function login(cache, accounts, { username, password }, previousToken) {
+  requireInput(username === undefined || typeof username === 'string', 'Enter a staff username.');
+  const named = Boolean(username?.trim());
   const token = randomBytes(32).toString('base64url');
-  const operations = cache.multi().set(sessionKey(token), sessionSignature(token), {
+  let session;
+  if (named) {
+    const account = await accounts.authenticate(username, password);
+    requireInput(account, 'Incorrect staff username or password.', 401);
+    session = JSON.stringify({ username: account.username, revision: account.credentialRevision });
+  } else {
+    requireInput(staffPasswordDigest, 'Enter your named staff username.', 401);
+    const candidate = sha256(typeof password === 'string' ? password : '');
+    requireInput(timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(staffPasswordDigest, 'hex')),
+      'Incorrect staff username or password.', 401);
+    session = sessionSignature(token);
+  }
+  const operations = cache.multi().set(sessionKey(token), session, {
     expiration: { type: 'EX', value: sessionDuration },
   });
   if (previousToken) operations.del(sessionKey(previousToken));
@@ -157,7 +173,23 @@ async function login(cache, password, previousToken) {
   return token;
 }
 
-async function route(request, response, cafe, cache, settings, social) {
+async function loggedInAccount(cache, accounts, token) {
+  if (!token) return null;
+  const cached = await cache.get(sessionKey(token));
+  if (!cached) return null;
+  if (staffPasswordDigest && cached === sessionSignature(token)) return bootstrap;
+  let session;
+  try {
+    session = JSON.parse(cached);
+  } catch {
+    return null;
+  }
+  if (typeof session?.username !== 'string' || !Number.isSafeInteger(session.revision)) return null;
+  const account = await accounts.lookup(session.username);
+  return account?.enabled && account.credentialRevision === session.revision ? account : null;
+}
+
+async function route(request, response, cafe, cache, settings, social, accounts) {
   const { pathname } = new URL(request.url, 'http://localhost');
   const method = request.method;
   if (method === 'GET' || method === 'HEAD') {
@@ -195,73 +227,113 @@ async function route(request, response, cafe, cache, settings, social) {
 
   if (method === 'POST' && pathname === '/api/staff/login') {
     await rateLimit(cache, request, 'staff-login', 12);
-    const token = await login(cache, (await body(request)).password, sessionToken(request));
+    const token = await login(cache, accounts, await body(request), sessionToken(request));
     setSessionCookie(response, token, sessionDuration);
     return json(response, 200, { ok: true });
   }
 
   if (pathname.startsWith('/api/staff/')) {
     const token = sessionToken(request);
-    const validSession = token && staffPasswordDigest && await cache.get(sessionKey(token)) === sessionSignature(token);
-    requireInput(validSession, 'Sign in to Bake and Brew Hub.', 401);
-    if (method === 'POST' && pathname === '/api/staff/logout') {
-      await cache.del(sessionKey(token));
-      setSessionCookie(response, '', 0);
-      return json(response, 200, { ok: true });
-    }
-    if (method === 'GET' && pathname === '/api/staff/dashboard') {
-      const dashboard = await cafe.dashboard();
-      return json(response, 200, { ...dashboard, channels: await social.withStatus(dashboard.channels) });
-    }
-    if (pathname === '/api/staff/settings') {
-      if (method === 'GET') return json(response, 200, { settings: await settings.get() });
-      if (method === 'PUT') return json(response, 200, { settings: await settings.update(await body(request)) });
-    }
-    if (method === 'POST' && pathname === '/api/staff/orders') {
-      const { order, replay } = await cafe.createOrder(await body(request), request.headers['idempotency-key'], true);
-      return json(response, replay ? 200 : 201, { order });
-    }
-    if (method === 'POST' && pathname === '/api/staff/shift') {
-      return json(response, 200, { metrics: await cafe.updateShift(await body(request)) });
-    }
-    if (method === 'POST' && pathname === '/api/staff/drafts') {
-      return json(response, 201, { draft: await cafe.createDraft(await body(request)) });
-    }
-    if (method === 'POST' && pathname === '/api/staff/menu') {
-      return json(response, 201, { item: await cafe.createMenu(await body(request)) });
-    }
-    if (method === 'POST' && pathname === '/api/staff/ingredients') {
-      return json(response, 201, { ingredient: await cafe.saveIngredient(null, await body(request)) });
-    }
-    if (method === 'POST') {
-      const verification = pathname.match(/^\/api\/staff\/integrations\/([a-z]+)\/verify$/);
-      if (verification) {
-        await rateLimit(cache, request, 'account-verification', 12);
-        return json(response, 200, { connection: await social.verify(verification[1]) });
-      }
-      const waste = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/waste$/);
-      if (waste) return json(response, 200, { item: await cafe.recordMenuWaste(waste[1], await body(request)) });
-      const movement = pathname.match(/^\/api\/staff\/ingredients\/([a-zA-Z0-9-]+)\/movements$/);
-      if (movement) return json(response, 200, { ingredient: await cafe.recordIngredientMovement(movement[1], await body(request)) });
-    }
-    if (method === 'PUT') {
-      const recipe = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/recipe$/);
-      if (recipe) return json(response, 200, { item: await cafe.saveRecipe(recipe[1], await body(request)) });
-    }
-    if (method === 'PATCH') {
-      const match = pathname.match(/^\/api\/staff\/(orders|menu|ingredients|handoffs|drafts)\/([a-zA-Z0-9-]+)$/);
-      if (match) {
-        const [, section, id] = match;
-        const data = await body(request);
-        if (section === 'orders') return json(response, 200, { order: await cafe.updateOrder(id, data.action) });
-        if (section === 'menu') return json(response, 200, { item: await cafe.updateMenu(id, data) });
-        if (section === 'ingredients') return json(response, 200, { ingredient: await cafe.saveIngredient(id, data) });
-        if (section === 'handoffs') return json(response, 200, { handoff: await cafe.resolveHandoff(id, data.status) });
-        return json(response, 200, { draft: await cafe.approveDraft(id, data.status) });
-      }
-    }
+    const account = await loggedInAccount(cache, accounts, token);
+    requireInput(account, 'Sign in to Bake and Brew Hub.', 401);
+    return actor.run(account.username, () => routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token }));
   }
 
+  throw new UserError(404, 'Page not found.');
+}
+
+async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token }) {
+  const method = request.method;
+  if (method === 'POST' && pathname === '/api/staff/logout') {
+    await cache.del(sessionKey(token));
+    setSessionCookie(response, '', 0);
+    return json(response, 200, { ok: true });
+  }
+  if (method === 'GET' && pathname === '/api/staff/dashboard') {
+    const dashboard = staffDashboard(await cafe.dashboard(), account);
+    if (account.role === 'manager') dashboard.channels = await social.withStatus(dashboard.channels);
+    return json(response, 200, dashboard);
+  }
+  if (pathname === '/api/staff/settings') {
+    authorize(account, 'settings:manage');
+    if (method === 'GET') return json(response, 200, { settings: await settings.get() });
+    if (method === 'PUT') return json(response, 200, { settings: await settings.update(await body(request)) });
+  }
+  if (pathname === '/api/staff/users') {
+    authorize(account, 'staff:manage');
+    if (method === 'GET') return json(response, 200, { users: await accounts.list() });
+    if (method === 'POST') return json(response, 201, { user: await accounts.create(await body(request), account.username) });
+  }
+  if (method === 'POST' && pathname === '/api/staff/orders') {
+    authorize(account, 'counter:write');
+    const { order, replay } = await cafe.createOrder(await body(request), request.headers['idempotency-key'], true);
+    return json(response, replay ? 200 : 201, { order });
+  }
+  if (method === 'POST' && pathname === '/api/staff/shift') {
+    authorize(account, 'shift:write');
+    const metrics = await cafe.updateShift(await body(request));
+    if (account.role === 'manager') return json(response, 200, { metrics });
+    const { shiftOpen, expectedCash, actualCash, variance } = metrics;
+    return json(response, 200, { metrics: { shiftOpen, expectedCash, actualCash, variance } });
+  }
+  if (method === 'POST' && pathname === '/api/staff/drafts') {
+    authorize(account, 'social:manage');
+    return json(response, 201, { draft: await cafe.createDraft(await body(request)) });
+  }
+  if (method === 'POST' && pathname === '/api/staff/menu') {
+    authorize(account, 'catalog:manage');
+    return json(response, 201, { item: await cafe.createMenu(await body(request)) });
+  }
+  if (method === 'POST' && pathname === '/api/staff/ingredients') {
+    authorize(account, 'catalog:manage');
+    return json(response, 201, { ingredient: await cafe.saveIngredient(null, await body(request)) });
+  }
+  if (method === 'POST') {
+    const verification = pathname.match(/^\/api\/staff\/integrations\/([a-z]+)\/verify$/);
+    if (verification) {
+      authorize(account, 'social:manage');
+      await rateLimit(cache, request, 'account-verification', 12);
+      return json(response, 200, { connection: await social.verify(verification[1]) });
+    }
+    const waste = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/waste$/);
+    if (waste) {
+      authorize(account, 'catalog:manage');
+      return json(response, 200, { item: await cafe.recordMenuWaste(waste[1], await body(request)) });
+    }
+    const movement = pathname.match(/^\/api\/staff\/ingredients\/([a-zA-Z0-9-]+)\/movements$/);
+    if (movement) {
+      authorize(account, 'catalog:manage');
+      return json(response, 200, { ingredient: await cafe.recordIngredientMovement(movement[1], await body(request)) });
+    }
+  }
+  if (method === 'PUT') {
+    const recipe = pathname.match(/^\/api\/staff\/menu\/([a-zA-Z0-9-]+)\/recipe$/);
+    if (recipe) {
+      authorize(account, 'catalog:manage');
+      return json(response, 200, { item: await cafe.saveRecipe(recipe[1], await body(request)) });
+    }
+  }
+  if (method === 'PATCH') {
+    const user = pathname.match(/^\/api\/staff\/users\/([a-zA-Z0-9._-]+)$/);
+    if (user) {
+      authorize(account, 'staff:manage');
+      return json(response, 200, { user: await accounts.update(user[1], await body(request), account.username) });
+    }
+    const match = pathname.match(/^\/api\/staff\/(orders|menu|ingredients|handoffs|drafts)\/([a-zA-Z0-9-]+)$/);
+    if (match) {
+      const [, section, id] = match;
+      const data = await body(request);
+      if (section === 'orders') {
+        authorize(account, 'order:' + data.action);
+        return json(response, 200, { order: staffOrder(await cafe.updateOrder(id, data.action), account) });
+      }
+      authorize(account, { menu: 'catalog:manage', ingredients: 'catalog:manage', handoffs: 'handoff:manage', drafts: 'social:manage' }[section]);
+      if (section === 'menu') return json(response, 200, { item: await cafe.updateMenu(id, data) });
+      if (section === 'ingredients') return json(response, 200, { ingredient: await cafe.saveIngredient(id, data) });
+      if (section === 'handoffs') return json(response, 200, { handoff: await cafe.resolveHandoff(id, data.status) });
+      return json(response, 200, { draft: await cafe.approveDraft(id, data.status) });
+    }
+  }
   throw new UserError(404, 'Page not found.');
 }
 
@@ -281,10 +353,12 @@ async function start() {
   cache.on('ready', () => { connectedBefore = true; });
   let cafe;
   let settings;
+  let accounts;
   try {
     await cache.connect();
     settings = await openCafeSettings(pool);
-    cafe = await openDomain(pool);
+    cafe = await openDomain(pool, { currentActor: () => actor.getStore() ?? 'system' });
+    accounts = await openStaffAccounts(pool);
   } catch (error) {
     if (cache.isOpen) cache.destroy();
     await pool.end();
@@ -295,7 +369,7 @@ async function start() {
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     standardHeaders(response);
     try {
-      await route(request, response, cafe, cache, settings, social);
+      await route(request, response, cafe, cache, settings, social, accounts);
     } catch (error) {
       if (response.headersSent) return response.destroy();
       if (error instanceof UserError) return json(response, error.status, { error: error.message });

@@ -16,8 +16,9 @@
       <div class="brand signin-brand"><span class="brand-mark" aria-hidden="true"></span><span>Bake and Brew Caffee</span></div>
       <p class="eyebrow">CAFÉ MANAGEMENT</p>
       <h1 id="signin-title">Staff Hub</h1>
-      <p class="muted">Sign in to manage orders, the till, and your café menu.</p>
+      <p class="muted">Sign in to your café workspace.</p>
       <form id="signin-form">
+        <label class="field">Username<input name="username" autocomplete="username" maxlength="80" autocapitalize="none" spellcheck="false"></label>
         <label class="field">Staff password<input type="password" name="password" autocomplete="current-password" required></label>
         <button class="button primary" type="submit">Sign in</button>
         <p class="form-error" id="signin-error" role="alert" hidden></p>
@@ -35,7 +36,8 @@
         <a href="#menu" data-view="menu"><span class="nav-icon" aria-hidden="true">▤</span>Menu &amp; stock</a>
         <a href="#hazel" data-view="hazel"><span class="nav-icon" aria-hidden="true">✦</span>Hazel handoffs</a>
         <a href="#social" data-view="social"><span class="nav-icon" aria-hidden="true">◎</span>Social drafts</a>
-        <a href="/hub/settings"><span class="nav-icon" aria-hidden="true">⚙</span>Café settings</a>
+        <a href="/hub/settings" data-manager-link><span class="nav-icon" aria-hidden="true">⚙</span>Café settings</a>
+        <a href="/hub/staff" data-manager-link><span class="nav-icon" aria-hidden="true">◈</span>Staff accounts</a>
       </nav>
       <div class="sidebar-foot">
         <a href="/" class="sidebar-link">Café website <span aria-hidden="true">↗</span></a>
@@ -43,21 +45,21 @@
       </div>
     </aside>
     <main class="workspace" id="main" tabindex="-1">
-      <header class="topline"><span>CAFE MANAGEMENT</span><span class="topline-right"><span class="pilot"><span class="status-dot" aria-hidden="true"></span>Pilot workspace</span><button type="button" class="button secondary compact" id="refresh">Refresh</button></span></header>
+      <header class="topline"><span>CAFE MANAGEMENT</span><span class="topline-right"><span class="staff-identity" id="staff-identity"></span><span class="pilot"><span class="status-dot" aria-hidden="true"></span>Pilot workspace</span><button type="button" class="button secondary compact" id="refresh">Refresh</button></span></header>
       <div id="page-error" class="page-error" role="alert" hidden></div>
       <section id="overview-view" data-section="overview" aria-labelledby="overview-title">
         <div class="page-heading">
-          <div><h1 id="overview-title">Café overview</h1><p class="muted">Track your orders, sales, and cash till in one place.</p></div>
-          <a class="button primary" href="#counter"><span aria-hidden="true">＋</span> Counter order</a>
+          <div><h1 id="overview-title">Café overview</h1><p class="muted" id="overview-description">Track your orders, sales, and cash till in one place.</p></div>
+          <a class="button primary" id="quick-counter-link" href="#counter"><span aria-hidden="true">＋</span> Counter order</a>
         </div>
         <div id="metrics" class="metric-grid" aria-label="Sales metrics"></div>
-        <section class="channel-sales" aria-labelledby="channel-sales-title"><h2 id="channel-sales-title">Sales by channel</h2><dl id="channel-sales"></dl></section>
-        <div class="overview-grid">
+        <section class="channel-sales" id="channel-sales-panel" aria-labelledby="channel-sales-title"><h2 id="channel-sales-title">Sales by channel</h2><dl id="channel-sales"></dl></section>
+        <div class="overview-grid" id="overview-grid">
           <section class="panel queue" aria-labelledby="queue-title">
-            <div class="panel-heading"><div><h2 id="queue-title">Order queue</h2><p class="muted">Web and counter orders</p></div><div class="filters" aria-label="Filter orders"><button type="button" data-filter="active" aria-pressed="true">Active</button><button type="button" data-filter="all" aria-pressed="false">All orders</button></div></div>
+            <div class="panel-heading"><div><h2 id="queue-title">Order queue</h2><p class="muted">Web and counter orders</p></div><div class="filters" id="queue-filters" aria-label="Filter orders"><button type="button" data-filter="active" aria-pressed="true">Active</button><button type="button" data-filter="all" aria-pressed="false">All orders</button></div></div>
             <div id="orders"></div>
           </section>
-          <section class="panel till" aria-labelledby="till-title">
+          <section class="panel till" id="till-panel" aria-labelledby="till-title">
             <div class="panel-heading"><div><h2 id="till-title">Cash till</h2><p class="muted">Open and reconcile the shift</p></div><span id="till-state" class="badge"></span></div>
             <dl id="till-metrics" class="till-metrics"></dl>
             <form id="shift-form" class="stack-form">
@@ -73,7 +75,7 @@
           <section class="panel order-builder"><div class="panel-heading"><div><h2>Menu</h2><p class="muted">Select an item to add it to the ticket.</p></div></div><div id="counter-menu" class="counter-menu"></div></section>
           <section class="panel ticket" aria-labelledby="ticket-title"><div class="panel-heading"><div><h2 id="ticket-title">Current ticket</h2><p class="muted">Review the items and guest details.</p></div></div>
             <div id="cart-items" class="cart-items"></div>
-            <div class="ticket-total"><span>Ticket total</span><strong id="cart-total">KSh 0.00</strong></div>
+            <div class="ticket-total"><span>Ticket total</span><strong id="cart-total"></strong></div>
             <form id="counter-form" class="stack-form">
               <label class="field">Guest name<input name="name" autocomplete="off" maxlength="80" required></label>
               <div class="field"><label for="counter-service">Service</label><select name="service" id="counter-service"><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option><option value="pickup">Pickup</option></select></div>

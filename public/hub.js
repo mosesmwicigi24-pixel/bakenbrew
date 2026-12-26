@@ -1,7 +1,11 @@
 'use strict';
 
 const byId = (id) => document.getElementById(id);
-const views = ['overview', 'counter', 'menu', 'hazel', 'social'];
+const roleViews = {
+  manager: ['overview', 'counter', 'menu', 'hazel', 'social'],
+  cashier: ['overview', 'counter'],
+  barista: ['overview'],
+};
 const metricLabels = [
   ['sales', 'Recognised sales'],
   ['received', 'Payments received'],
@@ -31,6 +35,11 @@ let cart = [];
 let configuredItem = null;
 let counterRequest = null;
 let toastTimer = null;
+
+function staffRole() {
+  const role = dashboard?.staff?.role ?? 'manager';
+  return Object.hasOwn(roleViews, role) ? role : 'barista';
+}
 
 function escapeHtml(value) {
   const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -67,18 +76,42 @@ function badge(label, tone = '') {
 
 function getView() {
   const view = window.location.hash.slice(1);
-  return views.includes(view) ? view : 'overview';
+  return roleViews[staffRole()].includes(view) ? view : 'overview';
 }
 
 function showView() {
   const selected = getView();
+  const role = staffRole();
+  if (window.location.hash && window.location.hash !== `#${selected}`) {
+    window.history.replaceState(null, '', `#${selected}`);
+  }
   for (const section of document.querySelectorAll('[data-section]')) {
     section.hidden = section.dataset.section !== selected;
   }
   for (const navLink of document.querySelectorAll('[data-view]')) {
+    navLink.hidden = !roleViews[role].includes(navLink.dataset.view);
     if (navLink.dataset.view === selected) navLink.setAttribute('aria-current', 'page');
     else navLink.removeAttribute('aria-current');
   }
+  for (const navLink of document.querySelectorAll('[data-manager-link]')) navLink.hidden = role !== 'manager';
+}
+
+function renderStaffLayout() {
+  const role = staffRole();
+  const name = dashboard.staff?.displayName || dashboard.staff?.username;
+  byId('staff-identity').textContent = name ? `${name} · ${human(role)}` : human(role);
+  byId('overview-title').textContent = role === 'barista' ? 'Preparation queue' : 'Café overview';
+  byId('overview-description').textContent = ({
+    manager: 'Track your orders, sales, and cash till in one place.',
+    cashier: 'Manage customer orders and reconcile the cash till.',
+    barista: 'Prepare incoming orders and mark them ready for collection.',
+  })[role];
+  byId('quick-counter-link').hidden = role === 'barista';
+  byId('queue-filters').hidden = role === 'barista';
+  byId('metrics').hidden = role !== 'manager';
+  byId('channel-sales-panel').hidden = role !== 'manager';
+  byId('till-panel').hidden = role === 'barista';
+  byId('overview-grid').classList.toggle('queue-only', role === 'barista');
 }
 
 function showPageError(message) {
@@ -95,18 +128,27 @@ function showToast(message) {
   toastTimer = window.setTimeout(() => { toast.hidden = true; }, 4400);
 }
 
-function showSignin() {
+function clearStaffWorkspace() {
   for (const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
-  dashboard = null;
   cart = [];
+  configuredItem = null;
   counterRequest = null;
-  byId('shift-form').reset();
-  byId('counter-form').reset();
-  byId('draft-form').reset();
+  for (const id of ['shift-form', 'counter-form', 'draft-form', 'item-form', 'catalogue-form', 'ingredient-form', 'movement-form', 'recipe-form']) {
+    byId(id).reset();
+  }
   byId('toast').hidden = true;
-  for (const id of ['metrics', 'channel-sales', 'orders', 'till-metrics', 'counter-menu', 'cart-items', 'menu-list', 'ingredient-list', 'inventory-activity-list', 'recipe-ingredients', 'receipt-preview', 'receipt-print', 'handoffs', 'channel-list', 'draft-list']) {
+  for (const id of ['staff-identity', 'metrics', 'channel-sales', 'orders', 'till-metrics', 'counter-menu', 'cart-items', 'cart-total', 'menu-list', 'ingredient-list', 'inventory-activity-list', 'recipe-ingredients', 'receipt-preview', 'receipt-print', 'handoffs', 'channel-list', 'draft-channel', 'draft-list']) {
     byId(id).replaceChildren();
   }
+  filter = 'active';
+  for (const button of document.querySelectorAll('[data-filter]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+  }
+}
+
+function showSignin() {
+  clearStaffWorkspace();
+  dashboard = null;
   byId('staff-app').hidden = true;
   byId('boot').hidden = true;
   byId('signin').hidden = false;
@@ -133,8 +175,11 @@ async function refreshDashboard({ quiet = false } = {}) {
   try {
     const data = await request('/api/staff/dashboard');
     if (sequence !== dashboardRequest) return;
+    const previousRole = dashboard && staffRole();
     dashboard = data;
-    if (quiet) {
+    const roleChanged = previousRole && previousRole !== staffRole();
+    if (roleChanged) clearStaffWorkspace();
+    if (quiet && !roleChanged) {
       renderOverview();
       return;
     }
@@ -161,26 +206,35 @@ async function refreshDashboard({ quiet = false } = {}) {
 }
 
 function renderAll() {
+  renderStaffLayout();
   showView();
   renderOverview();
-  renderCounterMenu();
-  renderCart();
-  renderMenu();
-  renderHandoffs();
-  renderSocial();
+  if (staffRole() !== 'barista') {
+    renderCounterMenu();
+    renderCart();
+  }
+  if (staffRole() === 'manager') {
+    renderMenu();
+    renderHandoffs();
+    renderSocial();
+  }
 }
 
 function renderOverview() {
-  const metrics = dashboard.metrics;
-  byId('metrics').innerHTML = metricLabels.map(([key, label]) => `
-    <div class="metric"><span>${label}</span><strong>${key === 'orders' ? escapeHtml(metrics[key]) : money(metrics[key])}</strong></div>
-  `).join('');
-  byId('channel-sales').innerHTML = [['web', 'Website'], ['counter', 'Counter']].map(([channel, label]) => {
-    const sales = metrics.byChannel?.find((entry) => entry.channel === channel);
-    const orders = sales?.orders ?? 0;
-    return `<div><dt>${label}</dt><dd>${money(sales?.sales ?? 0)} · ${escapeHtml(orders)} ${orders === 1 ? 'order' : 'orders'}</dd></div>`;
-  }).join('');
   renderOrders();
+  const role = staffRole();
+  if (role === 'barista') return;
+  const metrics = dashboard.metrics ?? {};
+  if (role === 'manager') {
+    byId('metrics').innerHTML = metricLabels.map(([key, label]) => `
+      <div class="metric"><span>${label}</span><strong>${key === 'orders' ? escapeHtml(metrics[key]) : money(metrics[key])}</strong></div>
+    `).join('');
+    byId('channel-sales').innerHTML = [['web', 'Website'], ['counter', 'Counter']].map(([channel, label]) => {
+      const sales = metrics.byChannel?.find((entry) => entry.channel === channel);
+      const orders = sales?.orders ?? 0;
+      return `<div><dt>${label}</dt><dd>${money(sales?.sales ?? 0)} · ${escapeHtml(orders)} ${orders === 1 ? 'order' : 'orders'}</dd></div>`;
+    }).join('');
+  }
   const tillState = byId('till-state');
   tillState.textContent = metrics.shiftOpen ? 'Open' : 'Closed';
   tillState.className = `badge ${metrics.shiftOpen ? 'good' : ''}`;
@@ -199,17 +253,22 @@ function active(order) {
 
 function availableOrderActions(order) {
   const actions = [];
+  const role = staffRole();
   if (order.status === 'submitted') actions.push('prepare');
   if (order.status === 'preparing') actions.push('ready');
+  if (role === 'barista') return actions;
+  const tillOpen = dashboard.metrics?.shiftOpen;
   if (order.status === 'ready' && order.paymentStatus === 'paid') actions.push('complete');
-  if (active(order) && order.paymentStatus === 'unpaid' && dashboard.metrics.shiftOpen) actions.push('collect');
-  if (order.paymentStatus === 'paid' && dashboard.metrics.shiftOpen) actions.push('refund');
+  if (active(order) && order.paymentStatus === 'unpaid' && tillOpen) actions.push('collect');
+  if (role === 'manager' && order.paymentStatus === 'paid' && tillOpen) actions.push('refund');
   if (active(order) && order.paymentStatus === 'unpaid') actions.push('cancel');
   return actions;
 }
 
 function renderOrders() {
-  const orders = filter === 'all' ? dashboard.orders : dashboard.orders.filter(active);
+  const barista = staffRole() === 'barista';
+  const showAll = filter === 'all' && !barista;
+  const orders = showAll ? dashboard.orders : dashboard.orders.filter(active);
   const rendered = orders.map((order) => {
     const actions = availableOrderActions(order).map((action) => {
       const type = ['refund', 'cancel'].includes(action) ? 'danger' : 'secondary';
@@ -218,7 +277,8 @@ function renderOrders() {
     if (canPrintReceipt(order)) {
       actions.push(`<button class="button compact secondary" type="button" data-receipt-code="${escapeHtml(order.code)}">View receipt</button>`);
     }
-    const details = [order.code, serviceLabel(order.service), human(order.channel), dateTime(order.createdAt)].filter(Boolean);
+    const name = barista ? (order.service === 'pickup' ? order.pickupName : null) : order.name;
+    const details = [name && order.code, serviceLabel(order.service), human(order.channel), dateTime(order.createdAt)].filter(Boolean);
     const lines = order.items.map((item) => {
       const modifiers = item.modifiers.map((modifier) => typeof modifier === 'string' ? modifier : modifier.name).join(', ');
       return `<li>${escapeHtml(item.quantity)} × ${escapeHtml(item.name)}${modifiers ? ` <span class="muted">(${escapeHtml(modifiers)})</span>` : ''}</li>`;
@@ -226,16 +286,16 @@ function renderOrders() {
     const status = order.status === 'ready' || order.status === 'completed' ? 'good' : active(order) ? 'wait' : '';
     const payment = order.paymentStatus === 'paid' ? 'good' : order.paymentStatus === 'refunded' ? 'closed' : 'wait';
     return `<article class="order-row">
-      <div class="row-heading"><div><h3>${escapeHtml(order.name)}</h3><p class="row-description">${details.map(escapeHtml).join(' · ')}</p></div><div class="row-badges">${badge(human(order.status), status)}${badge(human(order.paymentStatus), payment)}</div></div>
-      <div class="order-detail"><ul>${lines}</ul><strong>${money(order.total)}</strong></div>
+      <div class="row-heading"><div><h3>${escapeHtml(name || order.code)}</h3><p class="row-description">${details.map(escapeHtml).join(' · ')}</p></div><div class="row-badges">${badge(human(order.status), status)}${barista ? '' : badge(human(order.paymentStatus), payment)}</div></div>
+      <div class="order-detail"><ul>${lines}</ul>${barista ? '' : `<strong>${money(order.total)}</strong>`}</div>
       ${actions.length ? `<div class="row-actions">${actions.join('')}</div>` : ''}
     </article>`;
   }).join('');
-  byId('orders').innerHTML = rendered || empty(filter === 'active' ? 'No active orders.' : 'No orders yet.');
+  byId('orders').innerHTML = rendered || empty(showAll ? 'No orders yet.' : 'No active orders.');
 }
 
 function canPrintReceipt(order) {
-  return order?.status === 'completed' && order.paymentStatus === 'paid';
+  return staffRole() !== 'barista' && order?.status === 'completed' && order.paymentStatus === 'paid';
 }
 
 function openReceipt(order) {
@@ -563,7 +623,10 @@ byId('signin-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   feedback.hidden = true;
   try {
-    await request('/api/staff/login', { method: 'POST', body: { password: form.elements.password.value } });
+    const username = form.elements.username.value.trim();
+    const body = { password: form.elements.password.value };
+    if (username) body.username = username;
+    await request('/api/staff/login', { method: 'POST', body });
     form.reset();
     await refreshDashboard();
   } catch (error) {
@@ -603,6 +666,7 @@ window.addEventListener('hashchange', () => {
 
 for (const button of document.querySelectorAll('[data-filter]')) {
   button.addEventListener('click', () => {
+    if (staffRole() === 'barista') return;
     filter = button.dataset.filter;
     for (const filterButton of document.querySelectorAll('[data-filter]')) {
       filterButton.setAttribute('aria-pressed', String(filterButton === button));
@@ -620,8 +684,10 @@ byId('orders').addEventListener('click', async (event) => {
   const button = event.target.closest('[data-order-action]');
   if (!button) return;
   const { orderAction: action, code } = button.dataset;
+  const order = dashboard.orders.find((entry) => entry.code === code);
+  if (!order || !availableOrderActions(order).includes(action)) return;
   const confirmation = {
-    collect: ['Record cash collection', `Confirm that you received ${money(dashboard.orders.find((order) => order.code === code)?.total)} for ${code}.`],
+    collect: ['Record cash collection', `Confirm that you received ${money(order.total)} for ${code}.`],
     refund: ['Record a refund', `Confirm the refund for ${code}. Refunds are reflected in the till and sales reports.`],
     cancel: ['Cancel this order', `Confirm cancellation for ${code}.`],
   }[action];

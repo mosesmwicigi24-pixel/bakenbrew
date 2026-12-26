@@ -35,7 +35,17 @@ The launcher starts and removes dedicated test-only PostgreSQL and Redis contain
 6. Open **Café settings** to update hours and address or pause website pickup while the counter stays open. Guests can still track existing orders.
 7. Draft promotional copy for a channel and approve it from the hub. Approval records the internal decision.
 
-Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection and uses a single manager credential. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, individual staff access, and the production deployment also need configuration.
+Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, and the production deployment also need configuration.
+
+## Staff access
+
+Use the bootstrap password with the username field empty to open **Team access** and create the initial named manager. After verifying that manager's sign-in, you can remove the bootstrap password from the deployment environment and restart the app.
+
+- **Manager** can manage staff, prices, stock, pickup settings, refunds, and approvals.
+- **Cashier** can run counter orders and shifts, collect payment, and print a till receipt.
+- **Barista** can manage preparation and readiness. The queue supplies order details without payment amounts or the till.
+
+The hub records the acting staff identity on operational changes. Changing a staff role, password, or access state invalidates that account’s existing sessions. Keep at least one enabled named manager.
 
 ## Verify a café social account
 
