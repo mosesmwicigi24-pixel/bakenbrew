@@ -16,6 +16,7 @@ const { openHostedPayments } = require('./payment-ledger.js');
 const { openHostedCheckout } = require('./hosted-checkout.js');
 const { openDraftCalendar } = require('./draft-calendar.js');
 const { openSocialInbox } = require('./social-inbox.js');
+const { dailySales } = require('./daily-sales.js');
 
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? '0.0.0.0';
@@ -51,6 +52,9 @@ const assets = {
   '/hub/inbox': ['inbox.html', 'text/html; charset=utf-8'],
   '/inbox.css': ['inbox.css', 'text/css; charset=utf-8'],
   '/inbox.js': ['inbox.js', 'text/javascript; charset=utf-8'],
+  '/hub/reports': ['reports.html', 'text/html; charset=utf-8'],
+  '/reports.css': ['reports.css', 'text/css; charset=utf-8'],
+  '/reports.js': ['reports.js', 'text/javascript; charset=utf-8'],
   '/payment/return': ['payment-return.html', 'text/html; charset=utf-8'],
   '/payment-return.js': ['payment-return.js', 'text/javascript; charset=utf-8'],
   '/site.css': ['site.css', 'text/css; charset=utf-8'],
@@ -204,7 +208,7 @@ async function loggedInAccount(cache, accounts, token) {
   return account?.enabled && account.credentialRevision === session.revision ? account : null;
 }
 
-async function route(request, response, { cafe, cache, settings, social, accounts, checkout, calendar, inbox }) {
+async function route(request, response, { cafe, cache, settings, social, accounts, checkout, calendar, inbox, readSales }) {
   const { pathname, searchParams } = new URL(request.url, 'http://localhost');
   const method = request.method;
   if (method === 'GET' || method === 'HEAD') {
@@ -291,14 +295,16 @@ async function route(request, response, { cafe, cache, settings, social, account
     const account = await loggedInAccount(cache, accounts, token);
     requireInput(account, 'Sign in to Bake and Brew Hub.', 401);
     return actor.run(account.username, () => routeStaff(request, response, pathname, {
-      cafe, cache, settings, social, accounts, account, token, calendar, inbox,
+      cafe, cache, settings, social, accounts, account, token, calendar, inbox, searchParams, readSales,
     }));
   }
 
   throw new UserError(404, 'Page not found.');
 }
 
-async function routeStaff(request, response, pathname, { cafe, cache, settings, social, accounts, account, token, calendar, inbox }) {
+async function routeStaff(request, response, pathname, {
+  cafe, cache, settings, social, accounts, account, token, calendar, inbox, searchParams, readSales,
+}) {
   const method = request.method;
   if (method === 'POST' && pathname === '/api/staff/logout') {
     await cache.del(sessionKey(token));
@@ -309,6 +315,12 @@ async function routeStaff(request, response, pathname, { cafe, cache, settings, 
     const dashboard = staffDashboard(await cafe.dashboard(), account);
     if (account.role === 'manager') dashboard.channels = await social.withStatus(dashboard.channels);
     return json(response, 200, dashboard);
+  }
+  if (method === 'GET' && pathname === '/api/staff/reports/sales') {
+    authorize(account, 'reports:read');
+    requireInput(searchParams.getAll('from').length === 1 && searchParams.getAll('to').length === 1,
+      'Choose one start date and one end date.');
+    return json(response, 200, { report: await readSales({ from: searchParams.get('from'), to: searchParams.get('to') }) });
   }
   if (pathname === '/api/staff/settings') {
     authorize(account, 'settings:manage');
@@ -462,7 +474,9 @@ async function start() {
   }
 
   const social = openSocialConnections(cache, redisPrefix);
-  const services = { cafe, cache, settings, social, accounts, checkout, calendar, inbox };
+  const services = { cafe, cache, settings, social, accounts, checkout, calendar, inbox,
+    readSales: range => dailySales(pool, range),
+  };
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     standardHeaders(response);
     try {

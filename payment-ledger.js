@@ -170,8 +170,8 @@ async function openHostedPayments(pool) {
       await audit(connection, order.code, 'paystack_sandbox_collection_conflict');
       return { checkout: next, conflict: true };
     }
-    const payment = await one(connection, `INSERT INTO payments (order_id, shift_id, kind, amount, tender)
-      VALUES ($1, NULL, 'receipt', $2, 'paystack_sandbox') RETURNING id`, [order.id, checkout.expected_amount]);
+    const payment = await one(connection, `INSERT INTO payments (order_id, shift_id, kind, amount, tender, created_at)
+      VALUES ($1, NULL, 'receipt', $2, 'paystack_sandbox', clock_timestamp()) RETURNING id`, [order.id, checkout.expected_amount]);
     const next = await changeCheckout(connection, checkout,
       { ...details, status: 'succeeded', payment_id: payment.id, review_reason: null });
     await audit(connection, order.code, 'paystack_sandbox_received');
