@@ -5,6 +5,7 @@ const cartDialog = get("cart-dialog");
 const itemDialog = get("item-dialog");
 const hazelDialog = get("hazel-dialog");
 const trackingDialog = get("tracking-dialog");
+const paymentDialog = get("payment-dialog");
 const cartStorageKey = "bake-and-brew.cart";
 const pendingStorageKey = "bake-and-brew.pending-order";
 const maxQuantity = 20;
@@ -14,11 +15,16 @@ let menuById = new Map();
 let menuLoaded = false;
 let currency = "KES";
 let pickupPaused = false;
+let sandboxPayment = false;
 let selectedCategory = "";
 let selectedItem;
 let cart = readStorage(localStorage, cartStorageKey, []);
 let pendingOrders = readStorage(sessionStorage, pendingStorageKey, {});
 let recentOrder;
+let trackedOrder;
+let trackingSequence = 0;
+let paymentOrder;
+let paymentRequest;
 let orderSubmitting = false;
 let chatSubmitting = false;
 let toastTimer;
@@ -105,6 +111,7 @@ async function loadMenu() {
     menu = data.items;
     menuById = new Map(menu.map((item) => [item.id, item]));
     currency = data.currency || currency;
+    sandboxPayment = data.onlinePayment === "paystack_sandbox";
     menuLoaded = true;
     updateVisit(data.location);
     cleanCart();
@@ -284,6 +291,7 @@ function renderCart(focusKey, control) {
   const result = get("order-result");
   result.hidden = !recentOrder;
   get("cart-content").hidden = Boolean(recentOrder);
+  renderSandboxOptions();
   const count = menuLoaded ? cart.reduce((total, line) => total + line.quantity, 0) : 0;
   const badge = get("cart-count");
   badge.hidden = count === 0;
@@ -407,7 +415,14 @@ async function submitOrder(event) {
 
 function openTracking(code = "") {
   if (cartDialog.open) cartDialog.close();
-  get("tracking-code").value = code;
+  trackingSequence += 1;
+  trackedOrder = undefined;
+  renderSandboxOptions();
+  const input = get("tracking-code");
+  input.disabled = false;
+  input.setCustomValidity("");
+  input.value = code;
+  get("submit-tracking").disabled = false;
   get("tracking-result").hidden = true;
   showDialog(trackingDialog, "tracking-title");
   if (code) get("tracking-form").requestSubmit();
@@ -415,6 +430,15 @@ function openTracking(code = "") {
 
 function formatStatus(value) {
   return String(value || "").replaceAll("_", " ").replaceAll("-", " ").replace(/^\w/, (letter) => letter.toUpperCase());
+}
+
+function renderTrackedOrder(order) {
+  const result = get("tracking-result");
+  result.replaceChildren(
+    create("h3", "", formatStatus(order.status)),
+    create("p", "", `${order.code} · ${money(order.total)}`),
+    create("p", "small muted", `Payment: ${formatStatus(order.paymentStatus)}`),
+  );
 }
 
 async function trackOrder(event) {
@@ -428,22 +452,130 @@ async function trackOrder(event) {
   }
   const result = get("tracking-result");
   const button = get("submit-tracking");
+  const sequence = ++trackingSequence;
+  trackedOrder = undefined;
+  renderSandboxOptions();
   result.hidden = false;
   result.textContent = "Checking pickup status…";
   input.disabled = true;
   button.disabled = true;
   try {
     const { order } = await request(`/api/orders/${encodeURIComponent(code)}`);
-    result.replaceChildren(
-      create("h3", "", formatStatus(order.status)),
-      create("p", "", `${order.code} · ${money(order.total)}`),
-      create("p", "small muted", `Payment: ${formatStatus(order.paymentStatus)}`),
-    );
+    if (sequence !== trackingSequence) return;
+    trackedOrder = order;
+    renderTrackedOrder(order);
+    renderSandboxOptions();
   } catch (failure) {
-    result.textContent = failure.message;
+    if (sequence === trackingSequence) result.textContent = failure.message;
   } finally {
-    input.disabled = false;
-    button.disabled = false;
+    if (sequence === trackingSequence) {
+      input.disabled = false;
+      button.disabled = false;
+    }
+  }
+}
+
+function eligibleForSandbox(order) {
+  return sandboxPayment && order?.service === "pickup" && order.paymentStatus === "unpaid" &&
+    ["submitted", "preparing", "ready"].includes(order.status);
+}
+
+function renderSandboxOptions() {
+  get("paystack-from-order").hidden = !eligibleForSandbox(recentOrder);
+  get("paystack-from-tracking").hidden = !eligibleForSandbox(trackedOrder);
+}
+
+function openSandboxCheckout(order) {
+  if (!eligibleForSandbox(order)) return;
+  paymentOrder = order;
+  get("payment-order-reference").textContent = `${order.code} · ${money(order.total)}`;
+  get("payment-form").reset();
+  get("payment-error").hidden = true;
+  showDialog(paymentDialog, "payment-title");
+}
+
+function safeCheckoutUrl(value) {
+  if (typeof value !== "string") return null;
+  try {
+    const destination = new URL(value);
+    return destination.protocol === "https:" && destination.origin === "https://checkout.paystack.com" &&
+      !destination.username && !destination.password
+      ? destination.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function setCheckoutBusy(busy) {
+  get("submit-payment").disabled = busy;
+  get("payment-email").disabled = busy;
+  get("submit-payment-label").textContent = busy ? "Preparing test checkout…" : "Continue to Paystack test checkout";
+}
+
+function markTestPaymentConfirmed(order) {
+  const update = (entry) => entry?.code === order.code ? { ...entry, paymentStatus: "paid" } : entry;
+  recentOrder = update(recentOrder);
+  trackedOrder = update(trackedOrder);
+  if (recentOrder?.code === order.code) get("result-total").textContent = `${money(recentOrder.total)} · Paid`;
+  if (trackedOrder?.code === order.code) renderTrackedOrder(trackedOrder);
+  renderSandboxOptions();
+  paymentDialog.close();
+  toast("Paystack test payment already confirmed.");
+}
+
+async function startSandboxCheckout(event) {
+  event.preventDefault();
+  const order = paymentOrder;
+  if (!paymentDialog.open || !eligibleForSandbox(order) || paymentRequest) return;
+  const email = get("payment-email").value.trim();
+  if (!email) return;
+
+  const controller = new AbortController();
+  const error = get("payment-error");
+  const checkLink = get("payment-check-link");
+  paymentRequest = controller;
+  error.hidden = true;
+  checkLink.hidden = true;
+  checkLink.removeAttribute("href");
+  setCheckoutBusy(true);
+  try {
+    const { checkout } = await request(`/api/orders/${encodeURIComponent(order.code)}/paystack`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+      signal: controller.signal,
+    });
+    if (!paymentDialog.open || controller.signal.aborted) return;
+    if (checkout?.status === "succeeded") {
+      markTestPaymentConfirmed(order);
+      return;
+    }
+    if (checkout?.status === "pending" && checkout.authorizationUrl) {
+      const destination = safeCheckoutUrl(checkout.authorizationUrl);
+      if (!destination) throw new Error("Paystack test checkout could not open from this link.");
+      get("payment-form").reset();
+      window.location.assign(destination);
+      return;
+    }
+    const message = {
+      initializing: "Test checkout is being prepared. Try again in a moment.",
+      pending: "This test payment is still pending. Check your pickup order status.",
+      needs_review: "This test payment needs review. Check your pickup order status.",
+    }[checkout?.status];
+    if (message && /^bb-[0-9a-f]{32}$/.test(checkout.reference ?? "")) {
+      checkLink.href = `/payment/return?reference=${encodeURIComponent(checkout.reference)}`;
+      checkLink.hidden = false;
+    }
+    throw new Error(message || "Paystack test checkout is unavailable. You can pay at pickup.");
+  } catch (failure) {
+    if (!paymentDialog.open || controller.signal.aborted) return;
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    if (paymentRequest === controller) {
+      paymentRequest = undefined;
+      setCheckoutBusy(false);
+    }
   }
 }
 
@@ -521,8 +653,27 @@ get("pickup-name").addEventListener("input", (event) => event.target.setCustomVa
 get("order-form").addEventListener("submit", submitOrder);
 get("open-tracking").addEventListener("click", () => openTracking());
 get("track-recent-order").addEventListener("click", () => openTracking(recentOrder?.code));
-get("tracking-code").addEventListener("input", (event) => event.target.setCustomValidity(""));
+get("tracking-code").addEventListener("input", (event) => {
+  event.target.setCustomValidity("");
+  trackedOrder = undefined;
+  renderSandboxOptions();
+});
 get("tracking-form").addEventListener("submit", trackOrder);
+get("paystack-from-order").addEventListener("click", () => openSandboxCheckout(recentOrder));
+get("paystack-from-tracking").addEventListener("click", () => openSandboxCheckout(trackedOrder));
+get("payment-form").addEventListener("submit", startSandboxCheckout);
+paymentDialog.addEventListener("close", () => {
+  paymentRequest?.abort();
+  paymentRequest = undefined;
+  paymentOrder = undefined;
+  get("payment-form").reset();
+  get("payment-order-reference").textContent = "";
+  get("payment-error").hidden = true;
+  const checkLink = get("payment-check-link");
+  checkLink.hidden = true;
+  checkLink.removeAttribute("href");
+  setCheckoutBusy(false);
+});
 get("open-hazel").addEventListener("click", () => showDialog(hazelDialog, "hazel-title"));
 get("chat-suggestions").addEventListener("click", (event) => {
   const button = event.target.closest("button");

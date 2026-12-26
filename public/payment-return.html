@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f2e8">
+  <meta name="referrer" content="no-referrer">
+  <title>Test payment | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/site.css">
+  <script defer src="/payment-return.js"></script>
+</head>
+<body class="payment-return">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="page-width header-inner">
+      <a class="brand" href="/" aria-label="Bake and Brew Caffee home">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-type"><strong>Bake and Brew</strong><small>Caffee</small></span>
+      </a>
+    </div>
+  </header>
+  <main id="main-content" class="page-width payment-return-main">
+    <section class="payment-verification" aria-labelledby="verification-title">
+      <p class="eyebrow">Paystack sandbox · test only</p>
+      <div aria-live="polite">
+        <h1 id="verification-title">Checking test payment…</h1>
+        <p class="muted" id="verification-message">We’re checking the payment status for your pickup order.</p>
+        <p class="order-code" id="verification-order" hidden></p>
+      </div>
+      <div class="payment-return-actions">
+        <button class="button button-primary" id="retry-verification" type="button" hidden>Check again</button>
+        <a class="button button-outline" href="/">Return to the café</a>
+      </div>
+      <noscript><p class="small muted">Enable JavaScript to check the payment status.</p></noscript>
+    </section>
+  </main>
+</body>
+</html>

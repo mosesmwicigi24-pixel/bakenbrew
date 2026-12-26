@@ -13,6 +13,8 @@ The first PostgreSQL and Redis release is deployed in the independent Cloud pilo
 
 ## 2. Café operations
 
+The pilot covers catalog and price history, recipe stock, waste, receipts, named staff access, and cash reconciliation.
+
 - Manage sale prices, menu details, availability, modifiers, and stock. Preserve the original item and price on historical receipts.
 - Track ingredients, recipe quantities, stock receipts, counts, and waste. Reserve stock across counter and web orders and reverse unprepared cancellations safely.
 - Run dine-in, takeaway, and pickup orders through the preparation queue. Record payments, refunds, receipts, shift closes, and sales by channel.
@@ -21,11 +23,15 @@ The first PostgreSQL and Redis release is deployed in the independent Cloud pilo
 
 ## 3. Storefront and Hazel
 
+The public pilot supports menu browsing, pickup and tracking, store settings, and Hazel handoffs. Approved location details and delivery policies are still needed for launch.
+
 - Configure the verified café address, opening hours, menu, prices, ingredient details, and pickup rules. Add delivery once service area, fees, and fulfillment are available.
 - Keep browsing, item options, checkout, and pickup tracking usable on desktop and mobile.
 - Let Hazel recommend current items and pairings from the shared menu, explain pickup, and send allergen concerns and service exceptions to staff. Exercise handoff resolution and any live channel consent.
 
 ## 4. Provider connections
+
+Account checks and an internal social calendar are available. Paystack test checkout is implemented and disabled by default. The real accounts and provider permissions are still needed for live operation.
 
 - Verify each café-owned account and its permissions for Instagram, Facebook with Messenger, WhatsApp Business, and TikTok.
 - Use one draft and approvals workflow. Support per-channel publishing, inbox traffic, and attribution where the approved account and provider API allow it.
