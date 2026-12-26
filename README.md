@@ -62,6 +62,14 @@ The check reads account identity. Publishing, messaging, and analytics each requ
 
 Staff can set a planned time on a draft using Nairobi time. Changing the plan returns an approved draft to review. The calendar provides internal planning and approval. Publishing remains a separate provider operation.
 
+## Receive café account messages
+
+Configure the café's Meta app to deliver private text events to the public HTTPS route `/api/social/meta/webhook`. Set `CAFE_META_APP_SECRET`, `CAFE_META_WEBHOOK_TOKEN`, and the applicable café account IDs in the deployment environment. Only events signed by the configured app and addressed to those accounts enter the inbox.
+
+The TikTok relay uses `POST /api/social/tiktok/inbound` with the bearer value configured in `CAFE_TIKTOK_RELAY_TOKEN` and JSON fields `eventId`, `senderId`, and `text`. Configure the relay on the café-owned account and supply a stable event ID for each message.
+
+Managers can review private text messages in **Social inbox** and ask Hazel for an internal reply draft. The inbox deduplicates delivery retries and stores scoped sender keys. Staff retain control of any outward reply or publication.
+
 ## Optional Paystack sandbox
 
 Pay-at-pickup is the default. To enable hosted **test-only** checkout, configure `CAFE_PAYSTACK_TEST_SECRET_KEY` with a Paystack test key and `CAFE_PAYSTACK_CALLBACK_URL` with the café’s reachable HTTPS `/payment/return` URL. Leave both blank to keep hosted checkout disabled. Configure Paystack sandbox notifications at `/api/payments/paystack/webhook` and set `CAFE_PAYSTACK_WEBHOOK_SIGNING_SECRET` if the account uses a dedicated webhook signing secret.

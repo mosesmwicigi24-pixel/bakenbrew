@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en-KE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#24342c">
+  <title>Social Inbox | Bake and Brew Caffee</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/settings.css">
+  <link rel="stylesheet" href="/inbox.css">
+  <script defer src="/inbox.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="frame masthead-inner">
+      <a class="brand" href="/hub">Bake and Brew <small>STAFF HUB</small></a>
+      <a class="back-link" href="/hub">Back to hub</a>
+    </div>
+  </header>
+  <main class="frame inbox-frame" id="main" tabindex="-1">
+    <div class="page-heading inbox-heading">
+      <div>
+        <h1 id="inbox-title" tabindex="-1">Social inbox</h1>
+        <p class="muted">Review messages received from your café’s social channels.</p>
+      </div>
+      <button class="button secondary" type="button" id="refresh-inbox" hidden>Refresh inbox</button>
+    </div>
+    <p class="notice" id="inbox-loading" role="status">Loading messages…</p>
+    <section class="notice" id="inbox-access" aria-labelledby="access-title" hidden>
+      <h2 id="access-title" tabindex="-1"></h2>
+      <p class="muted" id="access-description"></p>
+      <a class="button primary" href="/hub">Go to staff hub</a>
+    </section>
+    <section class="notice inbox-error" id="inbox-error" aria-label="Inbox error" hidden>
+      <p id="inbox-error-text" role="alert"></p>
+      <button class="button secondary" type="button" id="retry-inbox">Try again</button>
+    </section>
+
+    <div class="inbox-layout" id="inbox-content" hidden>
+      <section class="card inbox-channels" aria-labelledby="channel-title">
+        <h2 id="channel-title">Channels</h2>
+        <div class="channel-filters" id="inbox-channels" role="group" aria-label="Filter messages by channel"></div>
+        <p class="inbox-note">Incoming messages only. Review updates and Hazel suggestions stay in the hub.</p>
+      </section>
+      <section class="inbox-messages" aria-labelledby="messages-title">
+        <header class="inbox-toolbar">
+          <div>
+            <h2 id="messages-title" tabindex="-1">Messages</h2>
+            <p class="muted inbox-count" id="message-count" aria-live="polite"></p>
+          </div>
+          <div class="status-filters" id="inbox-status" role="group" aria-label="Filter messages by review status">
+            <button type="button" data-status="" aria-pressed="true">All</button>
+            <button type="button" data-status="new" aria-pressed="false">New</button>
+            <button type="button" data-status="reviewed" aria-pressed="false">Reviewed</button>
+          </div>
+        </header>
+        <p class="notice muted" id="inbox-empty" hidden></p>
+        <div class="message-list" id="inbox-messages"></div>
+      </section>
+    </div>
+    <p class="inbox-announcement" id="inbox-announcement" aria-live="polite"></p>
+  </main>
+  <template id="message-template">
+    <article class="card inbox-message">
+      <header class="message-header">
+        <div>
+          <p class="message-channel"></p>
+          <h3 class="message-sender" tabindex="-1"></h3>
+        </div>
+        <span class="message-status"></span>
+      </header>
+      <p class="message-text"></p>
+      <section class="message-suggestion" aria-label="Hazel suggested reply" hidden>
+        <h4>Hazel suggested reply</h4>
+        <p class="suggestion-note muted" hidden>Needs staff follow-up.</p>
+        <p class="suggestion-text"></p>
+        <button class="button secondary copy-suggestion" type="button" hidden>Copy suggested reply</button>
+      </section>
+      <footer class="message-footer">
+        <time class="message-time"></time>
+        <div class="message-actions">
+          <button class="button secondary draft-suggestion" type="button">Draft with Hazel</button>
+          <button class="button secondary review-message" type="button">Mark reviewed</button>
+        </div>
+      </footer>
+    </article>
+  </template>
+</body>
+</html>
