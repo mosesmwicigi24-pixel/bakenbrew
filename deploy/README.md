@@ -2,6 +2,8 @@
 
 `cafehub.bethanyhouse.co.ke` is the staff origin. Its root redirects to `/hub`. Nginx serves the Hub pages and their assets and forwards `/api/staff/` to the café app on loopback. The storefront, public ordering, payment return, and provider webhooks have no route on this host. The Hub hides its Café website links on this hostname.
 
+The customer website uses a separately approved hostname and a dedicated Nginx site. [Deploy the storefront](STOREFRONT.md)
+
 ## Optional bootstrap command
 
 Run this from the trusted Cafe Management checkout **inside the authenticated VPS shell** on the confirmed address `72.60.187.67`.
@@ -27,7 +29,7 @@ docker compose -p cafe-management up --build -d --wait
 curl --fail http://127.0.0.1:3017/healthz
 ```
 
-The app currently keys rate limits by its directly connected peer. Behind host Nginx, staff share those app-side rate limits. The TLS site overwrites forwarded client headers with the observed Nginx peer address.
+Nginx overwrites forwarded client address headers with its observed client address. Configure the optional `CAFE_TRUSTED_PROXY_IP` with the exact app-side address of a verified Nginx proxy so the app can rate-limit individual clients. Without this setting, the app keys rate limits by the directly connected peer. [Configure a trusted proxy](../README.md)
 
 ## Issue the Hub certificate
 

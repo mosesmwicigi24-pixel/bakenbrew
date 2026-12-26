@@ -6,6 +6,7 @@ const fields = byId('settings-fields');
 const save = byId('save');
 const hours = byId('hours');
 const address = byId('address');
+const customerPhone = byId('customer-phone');
 const pickupEnabled = byId('pickup-enabled');
 const pickupMessage = byId('pickup-message');
 
@@ -18,6 +19,7 @@ function showFeedback(id, message) {
 function fill(settings) {
   hours.value = settings.hours;
   address.value = settings.address;
+  customerPhone.value = settings.customerPhone ?? '';
   pickupEnabled.checked = settings.pickupEnabled;
   pickupMessage.value = settings.pickupMessage;
 }
@@ -52,6 +54,7 @@ form.addEventListener('submit', async event => {
   const body = {
     hours: hours.value,
     address: address.value,
+    customerPhone: customerPhone.value,
     pickupEnabled: pickupEnabled.checked,
     pickupMessage: pickupMessage.value,
   };

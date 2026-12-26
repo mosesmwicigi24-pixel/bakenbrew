@@ -1,0 +1,18 @@
+server {
+    listen 80;
+    listen [::]:80;
+    server_name __CAFE_STOREFRONT_HOST__;
+
+    if ($host != __CAFE_STOREFRONT_HOST__) { return 421; }
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/cafe-storefront-__CAFE_STOREFRONT_HOST__-acme;
+        default_type text/plain;
+        try_files $uri =404;
+        limit_except GET { deny all; }
+    }
+
+    location / {
+        return 308 https://__CAFE_STOREFRONT_HOST__$request_uri;
+    }
+}

@@ -8,6 +8,7 @@ services:
     environment:
       STAFF_PASSWORD: ${STAFF_PASSWORD:-}
       SECURE_COOKIES: ${SECURE_COOKIES:-0}
+      CAFE_TRUSTED_PROXY_IP: ${CAFE_TRUSTED_PROXY_IP:-}
       DATABASE_URL: postgresql://cafe:${CAFE_POSTGRES_PASSWORD:?Set CAFE_POSTGRES_PASSWORD in the Cafe Management .env file}@db:5432/cafe_management
       REDIS_URL: redis://:${CAFE_REDIS_PASSWORD:?Set CAFE_REDIS_PASSWORD in the Cafe Management .env file}@redis:6379
       CAFE_META_GRAPH_VERSION: ${CAFE_META_GRAPH_VERSION:-v24.0}

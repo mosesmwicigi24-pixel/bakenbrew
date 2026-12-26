@@ -1,0 +1,74 @@
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name __CAFE_STOREFRONT_HOST__;
+
+    ssl_certificate /etc/letsencrypt/live/__CAFE_STOREFRONT_HOST__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__CAFE_STOREFRONT_HOST__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    if ($host != __CAFE_STOREFRONT_HOST__) { return 421; }
+
+    absolute_redirect off;
+    client_max_body_size 24k;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 30s;
+
+    # Match and forward the same normalized path. Keep each public route explicit.
+    location = / {
+        if ($request_method !~ "\A(?:GET|HEAD)\z") { return 404; }
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location = /payment/return {
+        if ($request_method !~ "\A(?:GET|HEAD)\z") { return 404; }
+        access_log off;
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location ~ "\A/(?:favicon\.png|site\.(?:css|js)|payment-return\.js|fonts/(?:dm-sans-latin\.woff2|instrument-serif-(?:italic-)?latin\.woff2|OFL-(?:DM-Sans|Instrument-Serif)\.txt)|images/(?:hero|flat-white|mocha|lemon-cake|chocolate-cake)\.webp)\z" {
+        if ($request_method !~ "\A(?:GET|HEAD)\z") { return 404; }
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location ~ "\A/api/(?:menu|orders/BB-[0-9A-F]{12})\z" {
+        if ($request_method != GET) { return 404; }
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location ~ "\A/api/(?:orders(?:/BB-[0-9A-F]{12}/paystack)?|hazel|payments/paystack/[A-Za-z0-9.=-]{6,100}/verify)\z" {
+        if ($request_method != POST) { return 404; }
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location = /api/payments/paystack/webhook {
+        if ($request_method != POST) { return 404; }
+        client_max_body_size 128k;
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location = /api/social/meta/webhook {
+        if ($request_method !~ "\A(?:GET|POST)\z") { return 404; }
+        client_max_body_size 256k;
+        # Meta sends its verification token in the query string.
+        access_log off;
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location = /api/social/tiktok/inbound {
+        if ($request_method != POST) { return 404; }
+        client_max_body_size 12k;
+        proxy_pass http://127.0.0.1:3017$uri$is_args$args;
+    }
+
+    location / {
+        return 404;
+    }
+}

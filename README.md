@@ -13,7 +13,13 @@ The default bind address is loopback. PostgreSQL is the source of record for men
 See the [roadmap](ROADMAP.md) for the build sequence and [five project rules](AGENTS.md) for how changes are evaluated and released.
 Use the [Hub hostname deployment guide](deploy/README.md) to serve the staff workspace at `cafehub.bethanyhouse.co.ke`.
 
-For an HTTPS deployment, serve the site, hub, and API on the same browser origin through a reverse proxy that preserves the original `Host` header. Set `SECURE_COOKIES=1` for HTTPS staff sessions. For a Node.js 24 run outside Compose, run `npm ci` and start with `npm start` with `DATABASE_URL`, `REDIS_URL`, and `STAFF_PASSWORD` in the environment. Node defaults to port 3000.
+For an HTTPS deployment, use a separate [customer origin](deploy/STOREFRONT.md) and staff origin. Proxy each page and the API paths it uses through its own origin and preserve the original `Host` header. Set `SECURE_COOKIES=1` for HTTPS staff sessions. For a Node.js 24 run outside Compose, run `npm ci` and start with `npm start` with `DATABASE_URL`, `REDIS_URL`, and `STAFF_PASSWORD` in the environment. Node defaults to port 3000.
+
+When using the included Nginx sites and loopback-only app binding, set `CAFE_TRUSTED_PROXY_IP` to the single Nginx connection address the app sees. This lets Hazel and ordering rate limits use the guest address from the header Nginx overwrites. Leave it blank for direct app connections. Check the café bridge gateway as a starting point when verifying the peer.
+
+```sh
+docker network inspect cafe-management_default --format '{{(index .IPAM.Config 0).Gateway}}'
+```
 
 Use `docker compose logs app db redis` for startup diagnostics and `docker compose down` to stop the project while retaining its volumes.
 
