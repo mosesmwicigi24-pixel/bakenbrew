@@ -42,7 +42,9 @@ The launcher starts and removes dedicated test-only PostgreSQL and Redis contain
 6. Open **Café settings** to update hours and address or pause website pickup while the counter stays open. Guests can still track existing orders.
 7. Draft promotional copy for a channel and approve it from the hub. Approval records the internal decision.
 
-Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, and the production deployment also need configuration.
+Hazel uses the published café menu and pickup settings to recommend a drink or pairing and explain ordering. She can check a KES budget against current prices, including supported options such as oat milk or an extra shot. She routes uncertain allergen questions and service issues to staff. The pilot accepts cash at collection. The café owner needs to approve actual prices, stock, allergen data, hours, and tax rules before launch. Live checkout providers, social permissions, and the production deployment also need configuration.
+
+Use **Show on the customer website** when editing an approved item. New items created in the Hub start hidden online. Hiding an item removes it from the website, Hazel recommendations, and new pickup orders. Staff can still sell it at the counter when it is enabled and in stock. Existing pickup references and receipts retain their recorded items and prices.
 
 Managers can open **Daily sales** to reconcile a date range in Nairobi time. The report recognises cash sales on completion, records a later sales refund on its own date, and shows cash movements and sandbox receipts separately.
 
@@ -70,6 +72,8 @@ Set account credentials in the deployment environment using the variable names i
 | TikTok | User access token with the `user.info.basic` permission |
 
 The check reads account identity. Publishing, messaging, and analytics each require their own supported API access and permissions. Keep provider credentials outside Git. Verification expires after one day or when the configured credentials change.
+
+Each channel card also lists the local inbox settings it needs and its path on the customer website. When those settings are present, confirm delivery using the authorized café account on the public HTTPS website. A verified profile alone does not confirm inbox delivery.
 
 Staff can set a planned time on a draft using Nairobi time. Changing the plan returns an approved draft to review. The calendar provides internal planning and approval. Publishing remains a separate provider operation.
 

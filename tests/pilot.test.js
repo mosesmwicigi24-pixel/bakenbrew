@@ -241,6 +241,69 @@ test('optional customer phone stays public and follows saved Hazel cases only wh
   assert.equal(allergenQuestion.reply.includes(normalized), false);
 });
 
+test('Hazel recommends available items and pairs within a KES budget', async t => {
+  const startPilot = await startFixture(t);
+  const baseUrl = await startPilot();
+  const headers = { 'Content-Type': 'application/json' };
+  const ask = async message => {
+    const response = await fetch(baseUrl + '/api/hazel', {
+      method: 'POST', headers, body: JSON.stringify({ message }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+
+  const pair = await ask('Can I get coffee and cake for KES 700?');
+  assert.deepEqual(pair.items, ['flat-white', 'lemon-cake']);
+  assert.match(pair.reply, /KES 670\.00/);
+  const overBudgetPair = await ask('Coffee and cake under KES 670.');
+  assert.deepEqual(overBudgetPair.items, []);
+  assert.match(overBudgetPair.reply, /couldn’t find.*under KES 670\.00/);
+  const namedPair = await ask('Mocha and Chocolate Layer Cake with a budget of KES 1,000.50');
+  assert.deepEqual(namedPair.items, ['mocha', 'chocolate-cake']);
+  assert.match(namedPair.reply, /KES 870\.00/);
+
+  const oat = await ask('I need coffee with oat milk up to KSh 400.00');
+  assert.deepEqual(oat.items, ['flat-white']);
+  assert.match(oat.reply, /oat milk.*KES 400\.00/);
+  assert.deepEqual((await ask('Coffee with oat milk under KSh 400')).items, []);
+  assert.deepEqual((await ask('Cheapest coffee')).items, ['flat-white']);
+  assert.match((await ask('I’m on a budget')).reply, /spending limit in KES/);
+  assert.deepEqual((await ask('My 400 KES budget for coffee')).items, ['flat-white']);
+  assert.match((await ask('Coffee under USD 500')).reply, /spending limit in KES/);
+  assert.match((await ask('Dark Chocolate Mocha')).reply, /KES 420\.00/);
+  assert.deepEqual((await ask('Do you have oat milk?')).items, ['flat-white', 'mocha']);
+  const pickup = await ask('Can I pick up within 10 minutes?');
+  assert.match(pickup.reply, /Website orders are for pickup/);
+  assert.doesNotMatch(pickup.reply, /KES/);
+  const timeQuestion = await ask('Do you serve coffee under 5 minutes?');
+  assert.doesNotMatch(timeQuestion.reply, /KES/);
+  assert.deepEqual(timeQuestion.items, ['flat-white', 'mocha']);
+  const quantityQuestion = await ask('What coffee can I order for 2 people?');
+  assert.doesNotMatch(quantityQuestion.reply, /KES/);
+  const allergy = await ask('I have a nut allergy and a budget of KES 700');
+  assert.equal(allergy.handoff, true);
+  assert.deepEqual(allergy.items, []);
+
+  const login = await fetch(baseUrl + '/api/staff/login', {
+    method: 'POST', headers, body: JSON.stringify({ password }),
+  });
+  assert.equal(login.status, 200);
+  const staff = { ...headers, Cookie: login.headers.get('set-cookie').split(';')[0] };
+  const changeMenu = async (id, body) => {
+    const response = await fetch(baseUrl + '/api/staff/menu/' + id, {
+      method: 'PATCH', headers: staff, body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200);
+  };
+  await changeMenu('flat-white', { stock: 0 });
+  const alternative = await ask('Coffee for under 500');
+  assert.deepEqual(alternative.items, ['mocha']);
+  assert.match(alternative.reply, /KES 420\.00/);
+  await changeMenu('mocha', { price: 51000 });
+  assert.deepEqual((await ask('Coffee for under 500')).items, []);
+});
+
 async function openPort() {
   const socket = createServer();
   socket.listen(0, '127.0.0.1');

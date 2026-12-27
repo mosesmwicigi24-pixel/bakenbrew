@@ -114,14 +114,55 @@ test('damaged or unreadable verification cache entries leave social channels and
   const request = async () => Response.json({ error: { code: 'ok' }, data: { user: { open_id: 'test-account', display_name: 'Cafe' } } });
   const social = openSocialConnections(cache, 'test', config, request);
   const channels = [{ id: 'tiktok', name: 'TikTok', status: 'pending' }, { id: 'facebook', name: 'Facebook', status: 'pending' }];
+  const unverified = await social.withStatus(channels);
   const summary = await social.verify('tiktok');
   const [key] = cache.records.keys();
   cache.records.set(key, '{bad json');
-  assert.deepEqual(await social.withStatus(channels), [{ ...channels[0], status: 'ready_to_verify' }, channels[1]]);
+  assert.deepEqual(await social.withStatus(channels), unverified);
   cache.records.set(key, JSON.stringify({ ...summary, id: 'unexpected', name: 'unexpected', token: 'private-cache-value' }));
   const status = await social.withStatus(channels);
-  assert.deepEqual(status[0], { ...channels[0], status: 'verified', account: 'Cafe', checkedAt: summary.checkedAt });
+  assert.deepEqual(status[0], { ...unverified[0], status: 'verified', account: 'Cafe', checkedAt: summary.checkedAt });
   const unavailableCache = { ...cache, get: async () => { throw new Error('Optional status lookup failed'); } };
   const unavailable = openSocialConnections(unavailableCache, 'test', config, request);
-  assert.deepEqual(await unavailable.withStatus(channels), [{ ...channels[0], status: 'ready_to_verify' }, channels[1]]);
+  assert.deepEqual(await unavailable.withStatus(channels), unverified);
+});
+
+test('inbox setup reports per-channel callback prerequisites independently of identity verification', async () => {
+  const cache = cacheFixture();
+  const channels = ['facebook', 'instagram', 'whatsapp', 'tiktok'].map(id => ({ id, status: 'pending' }));
+  const notConfigured = openSocialConnections(cache, 'test', {});
+  const pending = await notConfigured.withStatus(channels);
+  assert.deepEqual(pending.map(channel => channel.inbox.missing), [
+    ['Facebook Page ID', 'Meta app secret', 'Meta verification token'],
+    ['Instagram professional account ID', 'Meta app secret', 'Meta verification token'],
+    ['WhatsApp Cloud API phone number ID', 'Meta app secret', 'Meta verification token'],
+    ['TikTok relay bearer token'],
+  ]);
+
+  const config = {
+    CAFE_FACEBOOK_PAGE_ID: '102345', CAFE_WHATSAPP_PHONE_ID: 'invalid phone ID',
+    CAFE_META_APP_SECRET: 'private-meta-app-secret', CAFE_META_WEBHOOK_TOKEN: 'private-meta-verify-token',
+    CAFE_TIKTOK_ACCESS_TOKEN: 'private-tiktok-identity-token',
+  };
+  let requests = 0;
+  const social = openSocialConnections(cache, 'test', config, async () => {
+    requests++;
+    return Response.json({ error: { code: 'ok' }, data: { user: { open_id: 'private-tiktok-id', display_name: 'Cafe' } } });
+  });
+  await social.verify('tiktok');
+  const [facebook, instagram, whatsapp, tiktok] = await social.withStatus(channels);
+  assert.equal(facebook.status, 'pending');
+  assert.deepEqual(facebook.inbox, { callbackPath: '/api/social/meta/webhook', missing: [] });
+  assert.deepEqual(instagram.inbox.missing, ['Instagram professional account ID']);
+  assert.deepEqual(whatsapp.inbox.missing, ['WhatsApp Cloud API phone number ID']);
+  assert.equal(tiktok.status, 'verified');
+  assert.deepEqual(tiktok.inbox, { callbackPath: '/api/social/tiktok/inbound', missing: ['TikTok relay bearer token'] });
+  assert.equal(requests, 1);
+  assert.doesNotMatch(JSON.stringify([facebook, instagram, whatsapp, tiktok]), /private-|102345/);
+
+  const relayOnly = openSocialConnections(cache, 'test', { CAFE_TIKTOK_RELAY_TOKEN: 'private-relay-token' });
+  const [relay] = await relayOnly.withStatus([channels[3]]);
+  assert.equal(relay.status, 'pending');
+  assert.deepEqual(relay.inbox, { callbackPath: '/api/social/tiktok/inbound', missing: [] });
+  assert.doesNotMatch(JSON.stringify(relay), /private-relay-token/);
 });

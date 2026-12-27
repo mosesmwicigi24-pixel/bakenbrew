@@ -64,6 +64,40 @@ test('menu price history is immutable and existing order prices are frozen', asy
     event.change === -1 && event.reason === 'Dropped serving'));
 });
 
+test('website visibility gates new pickup orders and Hazel while allowing counter orders and replays', async t => {
+  const { domain, other, pool } = await catalogFixture(t);
+  const item = await domain.createMenu({ ...menuFields('Orange oat slice'), published: false });
+  const order = orderFields([item.id, 1]);
+  const publicItems = () => domain.menu();
+  const hasPublicItem = async () => (await publicItems()).some(entry => entry.id === item.id);
+
+  assert.equal(item.published, false);
+  assert.equal(item.available, true);
+  assert.ok((await publicItems()).some(entry => entry.id === 'flat-white'));
+  assert.equal(await hasPublicItem(), false);
+  assert.ok(!(await domain.hazel({ message: 'Which cakes are available?' })).items.includes(item.id));
+  await assert.rejects(domain.createOrder(order, 'rejected-hidden-pickup'), { status: 409 });
+  const counter = await domain.createOrder({ ...order, service: 'takeaway' }, 'accepted-hidden-counter', true);
+  assert.equal(counter.order.items[0].unitPrice, item.price);
+
+  await assert.rejects(domain.updateMenu(item.id, { published: 'true' }), { status: 400 });
+  await other.updateMenu(item.id, { published: true });
+  assert.equal(await hasPublicItem(), true);
+  assert.ok((await domain.hazel({ message: 'Which cakes are available?' })).items.includes(item.id));
+  const pickup = await domain.createOrder(order, 'accepted-visible-pickup');
+  await other.updateMenu(item.id, { published: false });
+  const edited = await other.updateMenu(item.id, { description: 'Updated counter description' });
+  assert.equal(edited.published, false);
+  assert.equal(await hasPublicItem(), false);
+  await assert.rejects(domain.createOrder(order, 'rejected-after-hide'), { status: 409 });
+  const retried = await domain.createOrder(order, 'accepted-visible-pickup');
+  assert.equal(retried.replay, true);
+  assert.equal(retried.order.code, pickup.order.code);
+  assert.equal((await domain.dashboard()).menu.find(entry => entry.id === item.id).stock, item.stock - 2);
+  const history = await pool.query("SELECT action FROM activity WHERE subject = $1 AND action IN ('menu_published', 'menu_unpublished') ORDER BY id", [item.id]);
+  assert.deepEqual(history.rows.map(row => row.action), ['menu_published', 'menu_unpublished']);
+});
+
 test('recipes reserve shared ingredients once and unprepared reversals restore the frozen recipe', async t => {
   const { domain, other } = await catalogFixture(t);
   const ingredients = async () => new Map((await domain.dashboard()).ingredients.map(item => [item.id, item.stock]));
