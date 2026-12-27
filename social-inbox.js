@@ -39,6 +39,32 @@ function accountIdentifier(value) {
   return typeof value === 'string' && /^\d{1,40}$/.test(value) ? value : null;
 }
 
+function inboxConfiguration(config) {
+  return {
+    metaSecret: identifier(config.CAFE_META_APP_SECRET, 1024),
+    metaToken: identifier(config.CAFE_META_WEBHOOK_TOKEN, 1024),
+    relayToken: identifier(config.CAFE_TIKTOK_RELAY_TOKEN, 1024),
+    accounts: {
+      facebook: accountIdentifier(config.CAFE_FACEBOOK_PAGE_ID),
+      instagram: accountIdentifier(config.CAFE_INSTAGRAM_ACCOUNT_ID),
+      whatsapp: accountIdentifier(config.CAFE_WHATSAPP_PHONE_ID),
+    },
+  };
+}
+
+function socialInboxSetup(config) {
+  const { metaSecret, metaToken, relayToken, accounts } = inboxConfiguration(config);
+  const metaSettings = [!metaSecret && 'Meta app secret', !metaToken && 'Meta verification token'];
+  const labels = {
+    facebook: 'Facebook Page ID', instagram: 'Instagram professional account ID', whatsapp: 'WhatsApp Cloud API phone number ID',
+  };
+  const setup = Object.fromEntries(Object.entries(labels).map(([channel, label]) => [channel, {
+    callbackPath: '/api/social/meta/webhook', missing: [!accounts[channel] && label, ...metaSettings].filter(Boolean),
+  }]));
+  setup.tiktok = { callbackPath: '/api/social/tiktok/inbound', missing: relayToken ? [] : ['TikTok relay bearer token'] };
+  return setup;
+}
+
 function messageText(value) {
   if (typeof value !== 'string' || value.length > textLimit || !value.isWellFormed() || /\u0000/.test(value)) return null;
   return value.trim() || null;
@@ -145,14 +171,7 @@ async function openSocialInbox(pool, config = process.env) {
     await connection.query(schema);
   });
 
-  const metaSecret = identifier(config.CAFE_META_APP_SECRET, 1024);
-  const metaToken = identifier(config.CAFE_META_WEBHOOK_TOKEN, 1024);
-  const relayToken = identifier(config.CAFE_TIKTOK_RELAY_TOKEN, 1024);
-  const accounts = {
-    facebook: accountIdentifier(config.CAFE_FACEBOOK_PAGE_ID),
-    instagram: accountIdentifier(config.CAFE_INSTAGRAM_ACCOUNT_ID),
-    whatsapp: accountIdentifier(config.CAFE_WHATSAPP_PHONE_ID),
-  };
+  const { metaSecret, metaToken, relayToken, accounts } = inboxConfiguration(config);
   const metaConfigured = Boolean(metaSecret && metaToken && Object.values(accounts).some(Boolean));
 
   function metaChallenge(query) {
@@ -241,4 +260,4 @@ async function openSocialInbox(pool, config = process.env) {
   return { metaChallenge, ingestMeta, ingestTikTok, list, get, markReviewed };
 }
 
-module.exports = { openSocialInbox };
+module.exports = { openSocialInbox, socialInboxSetup };

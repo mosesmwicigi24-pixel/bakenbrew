@@ -409,12 +409,12 @@ function inventoryButton(action, label, item, unavailable = false) {
 
 function renderMenu() {
   byId('menu-list').innerHTML = dashboard.menu.map((item) => {
-    const status = item.enabled ? (item.available ? badge('On menu', 'good') : badge('Sold out', 'wait')) : badge('Disabled');
+    const status = item.enabled ? (item.available ? badge('In stock', 'good') : badge('Sold out', 'wait')) : badge('Disabled');
     const recipeCount = item.recipe?.length ?? 0;
     const recipeLabel = recipeCount === 1 ? '1 recipe ingredient' : `${recipeCount} recipe ingredients`;
     return `<article class="inventory-row">
       <div>
-        <div class="inventory-name"><h3>${escapeHtml(item.name)}</h3>${status}</div>
+        <div class="inventory-name"><h3>${escapeHtml(item.name)}</h3>${status}${item.published === false ? badge('Hidden online') : ''}</div>
         <p class="row-description">${escapeHtml(item.category)} · ${money(item.price)} · ${escapeHtml(recipeLabel)}</p>
         ${item.enabled && sellableStock(item) < item.stock ? `<p class="row-description">Ingredients available for ${escapeHtml(quantityFormatter.format(sellableStock(item)))} finished items.</p>` : ''}
       </div>
@@ -484,6 +484,7 @@ function openCatalogue(item) {
     form.elements.price.value = (item.price / 100).toFixed(2);
     form.elements.allergens.value = item.allergens.join(', ');
     form.elements.available.checked = item.enabled;
+    form.elements.published.checked = item.published !== false;
   }
   byId('catalogue-dialog').showModal();
 }
@@ -563,14 +564,21 @@ function renderHandoffs() {
 function renderSocial() {
   const channels = dashboard.channels;
   const selected = byId('draft-channel').value;
-  const statusLabels = { verified: 'Account verified', error: 'Verification failed', ready_to_verify: 'Ready to verify', pending: 'Connection pending' };
-  byId('channel-list').innerHTML = channels.map((channel) => `
-    <div class="channel"><h3>${escapeHtml(channel.name)}</h3>
-      ${badge(statusLabels[channel.status] || statusLabels.pending, channel.status === 'verified' ? 'good' : 'wait')}
-      ${channel.account || channel.message ? `<p class="row-description">${escapeHtml(channel.account || channel.message)}</p>` : ''}
-      ${channel.status !== 'pending' ? `<button class="button secondary compact" type="button" data-verify-channel="${escapeHtml(channel.id)}">Verify account</button>` : ''}
-    </div>
-  `).join('');
+  const statusLabels = { verified: 'Identity verified', error: 'Verification failed', ready_to_verify: 'Ready to verify', pending: 'Identity setup needed' };
+  byId('channel-list').innerHTML = channels.map((channel) => {
+    const inbox = channel.inbox;
+    const needsSetup = Boolean(inbox?.missing?.length);
+    const inboxDetail = needsSetup ? `Configure ${inbox.missing.join(', ')}.` : 'Set up the provider callback and confirm an authorized test delivery.';
+    return `
+      <div class="channel"><h3>${escapeHtml(channel.name)}</h3>
+        ${badge(statusLabels[channel.status] || statusLabels.pending, channel.status === 'verified' ? 'good' : 'wait')}
+        ${channel.account || channel.message ? `<p class="row-description">${escapeHtml(channel.account || channel.message)}</p>` : ''}
+        ${channel.status !== 'pending' ? `<button class="button secondary compact" type="button" data-verify-channel="${escapeHtml(channel.id)}">Verify account</button>` : ''}
+        ${inbox ? `<p class="row-description"><strong>${needsSetup ? 'Inbox setup needed' : 'Inbox credentials configured'}</strong><br>${escapeHtml(inboxDetail)}</p>
+        <p class="row-description">Storefront callback<br><code>${escapeHtml(inbox.callbackPath).replaceAll('/', '/<wbr>')}</code></p>` : ''}
+      </div>
+    `;
+  }).join('');
   byId('draft-channel').innerHTML = channels.map((channel) => `
     <option value="${escapeHtml(channel.id)}">${escapeHtml(channel.name)}</option>
   `).join('');
@@ -822,7 +830,7 @@ function saveInventory(event, path, method, body, success, errorId) {
 byId('catalogue-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const form = event.currentTarget;
-  const { name, description, category, price, allergens, available, stock, priceReason } = form.elements;
+  const { name, description, category, price, allergens, available, published, stock, priceReason } = form.elements;
   const id = form.dataset.id;
   const body = {
     name: name.value.trim(),
@@ -831,6 +839,7 @@ byId('catalogue-form').addEventListener('submit', (event) => {
     price: Math.round(price.valueAsNumber * 100),
     allergens: allergens.value.split(',').map((entry) => entry.trim()).filter(Boolean),
     enabled: available.checked,
+    published: published.checked,
   };
   if (!id) body.stock = stock.valueAsNumber;
   if (id && priceReason.value.trim()) body.priceReason = priceReason.value.trim();

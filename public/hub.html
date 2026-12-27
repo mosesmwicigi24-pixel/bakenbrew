@@ -92,7 +92,7 @@
         <div class="inventory-panels">
           <section class="panel" aria-labelledby="catalogue-title">
             <div class="panel-heading">
-              <div><h2 id="catalogue-title">Menu catalogue</h2><p class="muted">Adjust prices, availability, and finished-item counts.</p></div>
+              <div><h2 id="catalogue-title">Menu catalogue</h2><p class="muted">Manage prices, website visibility, and finished stock.</p></div>
               <button class="button primary" id="new-menu-item" type="button">Add menu item</button>
             </div>
             <div id="menu-list" class="menu-list"></div>
@@ -156,7 +156,8 @@
       <label class="field" id="catalogue-stock-field">Opening finished stock<input name="stock" type="number" min="0" max="100000" step="1" inputmode="numeric" value="0"></label>
       <label class="field" id="catalogue-price-reason-field" hidden>Price change reason <input name="priceReason" maxlength="240" placeholder="Optional"></label>
       <label class="field">Listed allergens<input name="allergens" maxlength="1638" aria-describedby="allergens-help"><span class="muted field-hint" id="allergens-help">Separate allergens with commas, for example Milk, Wheat, Egg.</span></label>
-      <label class="input-check"><input name="available" type="checkbox" checked> Enabled on the café menu</label>
+      <label class="input-check"><input name="available" type="checkbox" checked> Available for sale when in stock</label>
+      <label class="input-check"><input name="published" type="checkbox"> Show on the customer website</label>
       <p class="form-error" id="catalogue-error" role="alert" hidden></p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-close-dialog>Cancel</button><button class="button primary" type="submit" id="catalogue-submit">Save menu item</button></div>
     </form>

@@ -2,6 +2,7 @@
 
 const { createHash } = require('node:crypto');
 const { requireInput } = require('./domain.js');
+const { socialInboxSetup } = require('./social-inbox.js');
 
 const statusRetention = 60 * 60 * 24;
 const messages = {
@@ -55,6 +56,7 @@ function cachedSummary(value) {
 
 function openSocialConnections(cache, prefix, config = process.env, request = fetch) {
   const definitions = accountDefinitions(config);
+  const inboxSetup = socialInboxSetup(config);
   const ready = definition => Boolean(definition?.token && definition.url);
   const key = (id) => {
     const { url, token } = definitions[id];
@@ -97,9 +99,11 @@ function openSocialConnections(cache, prefix, config = process.env, request = fe
 
   async function withStatus(channels) {
     return Promise.all(channels.map(async (channel) => {
-      if (!ready(definitions[channel.id])) return channel;
+      if (!Object.hasOwn(definitions, channel.id)) return channel;
+      const details = { ...channel, inbox: inboxSetup[channel.id] };
+      if (!ready(definitions[channel.id])) return details;
       const stored = await cache.get(key(channel.id)).catch(() => null);
-      return { ...channel, ...(cachedSummary(stored) ?? { status: 'ready_to_verify' }) };
+      return { ...details, ...(cachedSummary(stored) ?? { status: 'ready_to_verify' }) };
     }));
   }
 

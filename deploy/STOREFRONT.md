@@ -5,6 +5,7 @@ The customer website uses its own approved hostname, Nginx site, and certificate
 ## Prepare the customer hostname
 
 - Obtain the café owner's approval of the hostname, menu, prices, stock, allergens, opening hours, address, tax treatment, and pickup rules before opening the site for orders.
+- In **Menu & stock**, show approved items on the customer website and hide any sample or counter-only items. In **Café settings**, enter the real pickup address, hours, and any public contact number.
 - At the approved hostname, create an A record to the confirmed Café VPS at `72.60.187.67` and leave AAAA unset for this IPv4 rollout. Confirm public port 80 reaches host Nginx for HTTP-01 and port 443 can serve the new certificate.
 - Use the trusted Cafe Management checkout in the authenticated VPS shell. The approved Café app must already be healthy, bound to loopback, and using its own PostgreSQL and Redis services. This bootstrap adds the customer edge to that running stack.
 
